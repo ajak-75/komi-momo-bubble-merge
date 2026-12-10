@@ -177,14 +177,18 @@ describe('bubble shooter', () => {
     expect(game.pressure()).toBe(0);
   });
 
-  it('grows the board and the special pressure along the road', () => {
+  it('grows the board along the road while the ceiling keeps its pace', () => {
     const game = newGame();
     game.startLevel(1);
     const first = game.count;
+    const firstDrop = game.cfg.dropEvery;
     game.startLevel(19);
     expect(game.count).toBeGreaterThan(first * 2);
     expect(game.cfg.colors.length).toBeGreaterThanOrEqual(5);
-    expect(game.cfg.dropEvery).toBeLessThanOrEqual(9);
+    // A deeper board gets a longer rope between ceiling rows: the last boards
+    // already start two rows above the danger line, so the pressure per row is
+    // gentler than on the four-row opener.
+    expect(game.cfg.dropEvery).toBeGreaterThanOrEqual(firstDrop);
     game.startLevel(20);
     expect(game.isFinal).toBe(true);
   });

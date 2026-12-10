@@ -7,6 +7,15 @@ import { BOMB_RADIUS } from '../src/core/special';
 import { STAGES } from '../src/core/stages';
 
 /**
+ * World height of the tightest field in real use: the game caps its width at
+ * 520px, so a wide desktop gives the board the least air above the cannon. If a
+ * stage survives here, it survives on a phone, which is taller.
+ */
+const TIGHTEST_FIELD = 1190;
+/** A tall phone-shaped field, the other end of the range. */
+const TALL_FIELD = 1560;
+
+/**
  * A plain, greedy player.
  *
  * Not a solver: for each shot it looks along a fan of angles, keeps the one that
@@ -66,8 +75,8 @@ function bestAngle(game: BubbleShooter): void {
   game.setAngle(best);
 }
 
-function playStage(stage: number, maxShots: number) {
-  const game = new BubbleShooter(createRng(7000 + stage));
+function playStage(stage: number, maxShots: number, height: number) {
+  const game = new BubbleShooter(createRng(7000 + stage), height);
   game.startLevel(stage);
   game.takeEvents();
   while (game.phase === 'ready' && game.shots < maxShots) {
@@ -84,21 +93,40 @@ function playStage(stage: number, maxShots: number) {
 }
 
 describe('stage balance', () => {
-  it('lets a reasonable player clear all twenty stages within a short run', () => {
+  it('lets a reasonable player clear every stage on the tightest field and a tall one', () => {
     const report: string[] = [];
     for (const stage of STAGES) {
-      const result = playStage(stage.n, 48);
+      const tight = playStage(stage.n, 60, TIGHTEST_FIELD);
+      const tall = playStage(stage.n, 60, TALL_FIELD);
       report.push(
-        `${String(stage.n).padStart(2, ' ')} ${stage.mission.padEnd(6, ' ')} par=${stage.par} shots=${result.shots} cleared=${result.cleared} left=${result.left}`,
+        `${String(stage.n).padStart(2, ' ')} ${stage.mission.padEnd(6, ' ')} par=${stage.par} tight=${tight.shots}${tight.cleared ? '' : '!'} tall=${tall.shots}${tall.cleared ? '' : '!'} left=${tight.left}`,
       );
-      expect(result.cleared, `stage ${stage.n} (${stage.name.ko}) was not cleared: ${JSON.stringify(result)}`).toBe(true);
+      expect(
+        tight.cleared,
+        `stage ${stage.n} (${stage.name.ko}) was not cleared on the tight field: ${JSON.stringify(tight)}`,
+      ).toBe(true);
+      expect(
+        tall.cleared,
+        `stage ${stage.n} (${stage.name.ko}) was not cleared on the tall field: ${JSON.stringify(tall)}`,
+      ).toBe(true);
       // A `par` the player can reach with a sensible run, not a fantasy: the
       // greedy player above is the stand-in for "playing reasonably".
-      expect(result.shots, `stage ${stage.n} took ${result.shots} shots against par ${stage.par}`).toBeLessThanOrEqual(
-        stage.par + 2,
-      );
+      expect(
+        tight.shots,
+        `stage ${stage.n} took ${tight.shots} shots against par ${stage.par}`,
+      ).toBeLessThanOrEqual(stage.par + 2);
     }
     // eslint-disable-next-line no-console
     console.log(report.join('\n'));
+  });
+
+  it('never lets a stage be lost without the player firing a shot', () => {
+    for (const stage of STAGES) {
+      const game = new BubbleShooter(createRng(7000 + stage.n), TIGHTEST_FIELD);
+      game.startLevel(stage.n);
+      expect(game.phase, `stage ${stage.n} opens ready`).toBe('ready');
+      expect(game.overLine(), `stage ${stage.n} opens above the line`).toBe(false);
+      expect(game.pressure(), `stage ${stage.n} pressure`).toBeLessThan(0.5);
+    }
   });
 });

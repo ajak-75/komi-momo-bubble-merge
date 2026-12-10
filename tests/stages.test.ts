@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { STAGES, TOTAL_STAGES, buildStageBoard, countColor, isFinalStage, stageSpec } from '../src/core/stages';
 import { findCluster, findFloating, gridView } from '../src/core/match';
-import { cellKey, colsInRow } from '../src/core/hex';
+import { BUBBLE_RADIUS, ROW_HEIGHT, cellKey, colsInRow } from '../src/core/hex';
+import { LAUNCH_ZONE } from '../src/core/config';
+
+/** World height of the widest field the game is played on (520px-wide desktop). */
+const WIDEST_WORLD = (720 * 837) / 520;
 
 describe('the twenty-stage road', () => {
   it('is a ladder of exactly twenty numbered stages', () => {
@@ -20,8 +24,34 @@ describe('the twenty-stage road', () => {
       expect(stage.colors.length).toBeLessThanOrEqual(6);
       expect(new Set(stage.colors).size).toBe(stage.colors.length);
       expect(stage.par).toBeGreaterThanOrEqual(3);
-      expect(stage.par).toBeLessThanOrEqual(18);
+      expect(stage.par).toBeLessThanOrEqual(40);
       expect(stage.dropEvery).toBeGreaterThanOrEqual(8);
+    }
+  });
+
+  it('opens on a roomy board, deeper as the road climbs', () => {
+    for (const stage of STAGES) {
+      const rows = stage.pattern.length;
+      const cells = buildStageBoard(stage).length;
+      // Ten rows is the ceiling of the field, so the deepest board still hangs
+      // two rows above the danger line (checked below).
+      expect(rows, `stage ${stage.n} rows`).toBeLessThanOrEqual(10);
+      if (stage.n <= 3) {
+        expect(rows, `stage ${stage.n} rows`).toBeGreaterThanOrEqual(4);
+        expect(cells, `stage ${stage.n} cells`).toBeGreaterThanOrEqual(30);
+      } else if (stage.n <= 12) {
+        expect(rows, `stage ${stage.n} rows`).toBeGreaterThanOrEqual(6);
+      } else {
+        expect(rows, `stage ${stage.n} rows`).toBeGreaterThanOrEqual(8);
+      }
+    }
+  });
+
+  it('leaves at least two rows of air above the danger line', () => {
+    const deadline = WIDEST_WORLD - LAUNCH_ZONE;
+    for (const stage of STAGES) {
+      const lowest = BUBBLE_RADIUS + (stage.pattern.length - 1) * ROW_HEIGHT + BUBBLE_RADIUS;
+      expect(deadline - lowest, `stage ${stage.n} clearance`).toBeGreaterThanOrEqual(ROW_HEIGHT * 2 - 1);
     }
   });
 
@@ -57,7 +87,11 @@ describe('the twenty-stage road', () => {
       if (stage.mission === 'target') {
         expect(stage.target).toBeDefined();
         expect(stage.colors).toContain(stage.target);
-        expect(countColor(cells, stage.target as never)).toBeGreaterThanOrEqual(stage.goal);
+        const share = countColor(cells, stage.target as never);
+        // A target asks for most of a colour, not all of it: the last one is
+        // always a hunt with whatever the cannon happens to hold.
+        expect(share).toBeGreaterThanOrEqual(stage.goal);
+        expect(stage.goal).toBeLessThanOrEqual(share - 1);
       }
       if (stage.mission === 'pop') {
         expect(cells.length).toBeGreaterThanOrEqual(stage.goal);
@@ -65,6 +99,8 @@ describe('the twenty-stage road', () => {
       if (stage.mission === 'rescue') {
         const treasures = cells.filter((cell) => cell.treasure).length;
         expect(treasures).toBe(stage.goal);
+        expect(stage.goal).toBeGreaterThanOrEqual(2);
+        expect(stage.goal).toBeLessThanOrEqual(5);
       }
       if (stage.mission === 'clear') {
         expect(cells.length).toBeLessThanOrEqual(24);
