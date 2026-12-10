@@ -37,7 +37,7 @@ const num = (value: number): string => Math.floor(value).toLocaleString();
 /** Tap reach of the bubble sitting on the muzzle (world units). */
 const BUBBLE_HIT = 62;
 /** How long the board holds still on a clear, before the panel takes over. */
-const CLEAR_BEAT = 700;
+const CLEAR_BEAT = 2000;
 
 /** Everything the clear panel needs, captured the moment the mission ends. */
 interface ClearInfo {
