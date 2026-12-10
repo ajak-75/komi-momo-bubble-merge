@@ -80,6 +80,8 @@ export function levelConfig(level: number): LevelConfig {
 export const POP_BASE = 10;
 export const POP_EXTRA = 15;
 export const DROP_POINTS = 25;
+/** Paid per bounce when a knocked-off bubble hits the floor. */
+export const BOUNCE_POINTS = 15;
 export const CLEAR_BONUS = 300;
 export const MAX_MULTIPLIER = 4;
 
@@ -87,6 +89,15 @@ export function comboMultiplier(combo: number): number {
   if (combo <= 1) return 1;
   return Math.min(MAX_MULTIPLIER, 1 + (combo - 1) * 0.5);
 }
+
+/* -------------------------------------------------------------- specials */
+
+/** The gauge fills to this and the loaded bubble turns special. */
+export const CHARGE_MAX = 100;
+export const CHARGE_PER_POP = 9;
+export const CHARGE_PER_COMBO = 6;
+export const CHARGE_PER_DROP = 5;
+export const CHARGE_PER_BOMB = 7;
 
 /* ---------------------------------------------------------------- layout */
 

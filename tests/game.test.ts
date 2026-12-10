@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { BubbleShooter } from '../src/core/game';
 import type { GameEvent } from '../src/core/game';
-import { CLEAR_BONUS, DROP_POINTS, POP_BASE, levelConfig } from '../src/core/config';
+import { CLEAR_BONUS, DROP_POINTS, POP_BASE } from '../src/core/config';
 import { createRng } from '../src/core/rng';
 import { colsInRow } from '../src/core/hex';
+import { stageSpec } from '../src/core/stages';
 import type { ColorId } from '../src/core/types';
 
 function newGame(seed = 7): BubbleShooter {
@@ -26,9 +27,9 @@ function types(events: GameEvent[]): string[] {
 }
 
 describe('bubble shooter', () => {
-  it('deals a starting board with no ready-made cluster', () => {
+  it('deals the starting board of stage one with no ready-made cluster', () => {
     const game = newGame();
-    expect(game.count).toBe(8 + 7 + 8);
+    expect(game.count).toBe(game.bubbles().length);
     const view = game.bubbles();
     for (const b of view) {
       const same = view.filter(
@@ -170,20 +171,22 @@ describe('bubble shooter', () => {
     expect(game.phase).toBe('over');
     expect(types(game.takeEvents())).toContain('over');
   });
-
   it('raises the pressure as the lowest bubble nears the line', () => {
     const game = newGame();
     game.loadBoard([{ row: 0, col: 0, color: 'mint' }]);
     expect(game.pressure()).toBe(0);
   });
 
-  it('widens the level curve with the stage', () => {
-    expect(levelConfig(1)).toMatchObject({ rows: 3, dropEvery: 9 });
-    expect(levelConfig(1).colors).toHaveLength(4);
-    expect(levelConfig(5).rows).toBe(5);
-    expect(levelConfig(7).colors.length).toBeGreaterThan(levelConfig(1).colors.length);
-    expect(levelConfig(99).rows).toBeLessThanOrEqual(12);
-    expect(levelConfig(99).dropEvery).toBeGreaterThanOrEqual(5);
+  it('grows the board and the special pressure along the road', () => {
+    const game = newGame();
+    game.startLevel(1);
+    const first = game.count;
+    game.startLevel(19);
+    expect(game.count).toBeGreaterThan(first * 2);
+    expect(game.cfg.colors.length).toBeGreaterThanOrEqual(5);
+    expect(game.cfg.dropEvery).toBeLessThanOrEqual(9);
+    game.startLevel(20);
+    expect(game.isFinal).toBe(true);
   });
 
   it('starts the next stage one level up', () => {
@@ -193,6 +196,8 @@ describe('bubble shooter', () => {
     game.nextLevel();
     expect(game.level).toBe(4);
     expect(game.count).toBe(game.bubbles().length);
-    expect(new Set<ColorId>(game.bubbles().map((b) => b.color)).size).toBeLessThanOrEqual(levelConfig(4).colors.length);
+    expect(new Set<ColorId>(game.bubbles().map((b) => b.color)).size).toBeLessThanOrEqual(
+      stageSpec(4).colors.length,
+    );
   });
 });

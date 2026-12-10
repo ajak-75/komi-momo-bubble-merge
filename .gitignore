@@ -3,3 +3,7 @@ dist/
 .DS_Store
 *.local
 .vite/
+.preview/
+
+# sandbox-only verification helpers (never part of the game build)
+scripts/verify_*.py

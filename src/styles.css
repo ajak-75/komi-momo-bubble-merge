@@ -83,6 +83,12 @@ body {
   background: linear-gradient(180deg, rgba(28, 18, 56, 0.98), rgba(17, 10, 36, 0.94));
   border-bottom: 1px solid rgba(255, 220, 170, 0.14);
   padding-top: env(safe-area-inset-top);
+  transition: opacity 0.2s ease;
+}
+
+/* The title screen owns the screen: no score row ghosting through its chips. */
+body.menu-open .hud {
+  opacity: 0;
 }
 
 .hud-row {
@@ -122,6 +128,84 @@ body {
 
 .hud-stage {
   margin-left: 2px;
+}
+
+.stage-line {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+}
+
+.stage-max {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: rgba(214, 202, 245, 0.7);
+}
+
+/* The 20-tick road: the finish line is always on screen. */
+.road {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 10px 5px;
+  height: 11px;
+}
+
+.road i {
+  position: relative;
+  flex: 1 1 0;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.13);
+  transition: background 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.road i.done {
+  background: linear-gradient(180deg, #ffe6a4, #eaa93a);
+}
+
+.road i.done.s3 {
+  background: linear-gradient(180deg, #fff8da, #ffc94a);
+  box-shadow: 0 0 6px rgba(255, 200, 90, 0.75);
+}
+
+.road i.now {
+  transform: scaleY(2.2);
+  background: #9bf0ff;
+  box-shadow: 0 0 8px rgba(150, 235, 255, 0.9);
+}
+
+.road.menu-road i.goal::after {
+  content: '🏆';
+  position: absolute;
+  right: -3px;
+  top: -11px;
+  font-size: 9px;
+  line-height: 1;
+  opacity: 0.85;
+}
+
+.road.menu-road {
+  width: 100%;
+  max-width: 320px;
+  height: 16px;
+  padding: 4px 0 0;
+  gap: 3px;
+}
+
+.road.menu-road i {
+  height: 6px;
+  border-radius: 3px;
+}
+
+.road-caption {
+  margin: -4px 0 0;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  color: rgba(182, 174, 210, 0.7);
 }
 
 .hud-best {
@@ -168,7 +252,6 @@ body {
   background: rgba(255, 255, 255, 0.08);
   overflow: hidden;
 }
-
 .rowbar i {
   display: block;
   height: 100%;
@@ -222,11 +305,80 @@ canvas {
   }
 }
 
+/* --------------------------------------------------------- mission bar */
+
+.mission {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0 10px 5px;
+}
+
+.mission-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.mission-ico {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--gold-2);
+}
+
+.mission-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: #e3dbfa;
+}
+
+.mission-count {
+  flex: 0 0 auto;
+  font-size: 11px;
+  letter-spacing: 0.4px;
+  color: var(--gold-1);
+}
+
+.mission-stars {
+  flex: 0 0 auto;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: #ffcf5c;
+}
+
+.mission-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+
+.mission-track i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffd479, #ff8cc8 62%, #b598ff);
+  transition: width 0.28s ease, background 0.3s ease;
+}
+
+.mission-track i.done {
+  background: linear-gradient(90deg, #7be0c0, #b6ffd8);
+}
+
 /* ------------------------------------------------------------------ menu */
 
 .menu-screen {
-  gap: 10px;
-  justify-content: space-between;
+  gap: 12px;
+  justify-content: flex-start;
+  background: radial-gradient(circle at 50% 24%, rgba(58, 34, 104, 0.985), rgba(9, 5, 20, 0.99) 62%);
 }
 
 .menu-top {
@@ -369,6 +521,13 @@ canvas {
   flex-direction: column;
   align-items: center;
   gap: 8px;
+  margin-top: auto;
+}
+
+.menu-chips {
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
 }
 
 .best-chip {
@@ -385,6 +544,10 @@ canvas {
   font-size: 16px;
   color: var(--gold-1);
   letter-spacing: 0.5px;
+}
+
+.star-chip b {
+  color: #ffcf5c;
 }
 
 .btn {
@@ -484,6 +647,179 @@ canvas {
   letter-spacing: 1.2px;
   color: #2a1400;
   background: linear-gradient(180deg, #ffe9a8, #f4bd57);
+}
+
+.over-reason {
+  margin: -6px 0 0;
+  font-size: 12px;
+  letter-spacing: 0.4px;
+  color: #ffb3b8;
+  text-align: center;
+}
+
+/* ----------------------------------------------------------------- stars */
+
+.star-row {
+  display: flex;
+  gap: 12px;
+  line-height: 1;
+  font-size: 40px;
+  color: rgba(255, 255, 255, 0.16);
+  margin-top: 14px;
+}
+
+.star-row span {
+  position: relative;
+  display: inline-block;
+  transform-origin: 50% 60%;
+  transition: color 0.2s ease;
+}
+
+.star-row span.on {
+  color: #ffd479;
+  text-shadow: 0 4px 18px rgba(255, 180, 60, 0.65);
+}
+
+/* The stamp: a star falls from above, hits hard, and throws off a ring. */
+.star-row span.stamp {
+  animation: star-slam 0.52s cubic-bezier(0.2, 1.55, 0.4, 1) both;
+}
+
+@keyframes star-slam {
+  0% {
+    transform: translateY(-56px) scale(2.6) rotate(-16deg);
+    opacity: 0;
+    filter: blur(2px);
+  }
+  55% {
+    transform: translateY(0) scale(0.84) rotate(3deg);
+    opacity: 1;
+    filter: none;
+  }
+  76% {
+    transform: translateY(-7px) scale(1.14) rotate(-2deg);
+  }
+  100% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+.star-row span.stamp::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 214, 120, 0.9);
+  animation: stamp-ring 0.5s ease-out both;
+}
+
+@keyframes stamp-ring {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.3);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3.6);
+  }
+}
+
+.star-row span.stamp::after {
+  content: attr(data-word);
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  color: #fff6d6;
+  text-shadow: 0 1px 0 rgba(120, 70, 0, 0.85), 0 3px 10px rgba(0, 0, 0, 0.6);
+  animation: stamp-word 0.55s ease-out both;
+  white-space: nowrap;
+}
+
+@keyframes stamp-word {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -30%) scale(0.45) rotate(-16deg);
+  }
+  40% {
+    opacity: 1;
+    transform: translate(-50%, -80%) scale(1.2) rotate(-10deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -115%) scale(0.95) rotate(-6deg);
+  }
+}
+
+/* Each stamp kicks the whole panel, so the hit is felt, not just seen. */
+.clear-screen.shake .panel {
+  animation: panel-shake 0.26s ease-out;
+}
+
+@keyframes panel-shake {
+  0% { transform: translate(0, 0) rotate(0deg); }
+  22% { transform: translate(-3px, 4px) rotate(-0.5deg); }
+  48% { transform: translate(3px, -3px) rotate(0.4deg); }
+  72% { transform: translate(-2px, 2px) rotate(-0.2deg); }
+  100% { transform: translate(0, 0) rotate(0deg); }
+}
+
+.clear-stage-line {
+  margin: -6px 0 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: rgba(206, 196, 236, 0.8);
+}
+
+.grand-badge {
+  margin: -2px 0 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: #3a1d00;
+  background: linear-gradient(180deg, #fff3c4, #ffc94a 60%, #eaa93a);
+  box-shadow: 0 6px 20px rgba(246, 192, 90, 0.45);
+  animation: grand-glow 2.2s ease-in-out infinite;
+}
+
+@keyframes grand-glow {
+  0%, 100% { box-shadow: 0 6px 20px rgba(246, 192, 90, 0.4); }
+  50% { box-shadow: 0 6px 32px rgba(255, 220, 120, 0.85); }
+}
+
+.clear-screen.grand .panel {
+  background: linear-gradient(180deg, rgba(86, 58, 20, 0.96), rgba(30, 16, 40, 0.98));
+  border-color: rgba(255, 214, 120, 0.5);
+}
+
+.clear-screen.grand .clear-title {
+  color: #ffe9b0;
+  text-shadow: 0 4px 24px rgba(255, 190, 70, 0.6);
+}
+
+.clear-screen.grand .star-row span.on {
+  color: #ffe9b0;
+}
+
+.star-reward {
+  margin: 0;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: #cfe9ff;
+  background: rgba(120, 190, 255, 0.14);
+  border: 1px solid rgba(140, 200, 255, 0.24);
 }
 
 .stat-grid {

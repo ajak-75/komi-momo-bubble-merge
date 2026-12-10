@@ -168,6 +168,40 @@ export class AudioEngine {
     this.noise(0.5, 0.05, start + 0.1);
   }
 
+  /**
+   * The star stamp: a low thud and a bright chime, a step higher each star.
+   * ★ · ★ · ★ land on rising notes so three in a row sound like a little ladder.
+   */
+  playStamp(index = 0): void {
+    const start = this.now();
+    const step = Math.min(3, Math.max(0, index));
+    this.tone({ freq: note(-27 + step * 2), dur: 0.24, type: 'sine', gain: 0.34, glideTo: note(-39) });
+    this.noise(0.12, 0.09, start);
+    this.tone({ freq: note(16 + step * 3), dur: 0.4, when: start + 0.01, type: 'triangle', gain: 0.22 });
+    this.tone({ freq: note(28 + step * 3), dur: 0.32, when: start + 0.03, type: 'sine', gain: 0.1 });
+  }
+
+  /** A soft glassy tick for a bubble landing back off the floor. */
+  playFloor(): void {
+    const start = this.now();
+    this.tone({ freq: note(9), dur: 0.09, type: 'sine', gain: 0.1, glideTo: note(2) });
+    this.tone({ freq: note(21), dur: 0.07, when: start + 0.01, type: 'triangle', gain: 0.05 });
+  }
+
+  /** The twenty-stage ending fanfare. */
+  playGrand(): void {
+    const start = this.now();
+    const melody = [3, 7, 10, 15, 19, 22, 19, 22, 27];
+    melody.forEach((semi, i) => {
+      this.tone({ freq: note(semi), dur: 0.5, when: start + i * 0.11, type: 'triangle', gain: 0.22 });
+      this.tone({ freq: note(semi + 12), dur: 0.42, when: start + i * 0.11, type: 'sine', gain: 0.1 });
+    });
+    [0, 4, 7, 12].forEach((semi, i) => {
+      this.tone({ freq: note(semi - 12), dur: 1.2, when: start + 0.9 + i * 0.02, type: 'sawtooth', gain: 0.07 });
+    });
+    this.noise(0.9, 0.05, start + 0.2);
+  }
+
   playGameOver(): void {
     const start = this.now();
     [0, -3, -7, -12].forEach((semi, i) => {
@@ -177,6 +211,23 @@ export class AudioEngine {
 
   playUi(): void {
     this.tone({ freq: note(12), dur: 0.06, type: 'sine', gain: 0.14 });
+  }
+
+  /** The rising shimmer when a charged bubble is loaded. */
+  playSpecial(): void {
+    const start = this.now();
+    [0, 7, 12, 19].forEach((semi, i) => {
+      this.tone({ freq: note(semi + 5), dur: 0.26, when: start + i * 0.05, type: 'triangle', gain: 0.14 });
+    });
+    this.noise(0.16, 0.05, start);
+  }
+
+  /** A low thump and a noisy crack for the bomb bubble. */
+  playBomb(): void {
+    const start = this.now();
+    this.tone({ freq: note(-24), dur: 0.42, type: 'sawtooth', gain: 0.32, glideTo: note(-38) });
+    this.tone({ freq: note(7), dur: 0.28, when: start + 0.015, type: 'square', gain: 0.1, glideTo: note(-7) });
+    this.noise(0.38, 0.2, start);
   }
 
   /* ------------------------------------------------------------------ bgm */

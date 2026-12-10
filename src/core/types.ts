@@ -19,8 +19,14 @@ export interface Cell {
   col: number;
 }
 
+export type SpecialKind = 'bomb' | 'rainbow';
+
 export interface Bubble extends Cell {
   color: ColorId;
+  /** A charged bubble sitting in the cannon (bombs never stay on the board). */
+  special?: SpecialKind;
+  /** The bubble a rescue mission has to free. */
+  treasure?: boolean;
 }
 
 export interface Point {
@@ -38,6 +44,8 @@ export interface FallingBubble {
   rot: number;
   spin: number;
   life: number;
+  /** Bounces off the floor so far (two, then it settles). */
+  bounces: number;
 }
 
 export type Phase = 'ready' | 'flying' | 'cleared' | 'over';
