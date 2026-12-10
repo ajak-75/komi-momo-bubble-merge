@@ -103,6 +103,15 @@ export const CHARGE_PER_BOMB = 7;
 
 /** Space under the ceiling row reserved for the cannon and the next-bubble slot. */
 export const LAUNCH_ZONE = 196;
+/**
+ * Shortest world the field may shrink to.
+ *
+ * The deepest board (ten rows) hangs 836 units from the ceiling, and the danger
+ * line sits at the world height minus LAUNCH_ZONE; at this height that leaves
+ * two rows of air under the deepest board. A shorter window gets side margins
+ * instead of a board that opens on the line (see `fitView`).
+ */
+export const MIN_VIEW_HEIGHT = 1190;
 /** Height of the danger line above the cannon. */
 export const DEADLINE_GAP = 74;
 

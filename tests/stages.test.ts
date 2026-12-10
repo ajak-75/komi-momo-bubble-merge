@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { STAGES, TOTAL_STAGES, buildStageBoard, countColor, isFinalStage, stageSpec } from '../src/core/stages';
 import { findCluster, findFloating, gridView } from '../src/core/match';
 import { BUBBLE_RADIUS, ROW_HEIGHT, cellKey, colsInRow } from '../src/core/hex';
-import { LAUNCH_ZONE } from '../src/core/config';
+import { LAUNCH_ZONE, MIN_VIEW_HEIGHT } from '../src/core/config';
 
-/** World height of the widest field the game is played on (520px-wide desktop). */
-const WIDEST_WORLD = (720 * 837) / 520;
+/** The shortest world the renderer ever shows (see `fitView`). */
+const SHORTEST_WORLD = MIN_VIEW_HEIGHT;
 
 describe('the twenty-stage road', () => {
   it('is a ladder of exactly twenty numbered stages', () => {
@@ -48,7 +48,7 @@ describe('the twenty-stage road', () => {
   });
 
   it('leaves at least two rows of air above the danger line', () => {
-    const deadline = WIDEST_WORLD - LAUNCH_ZONE;
+    const deadline = SHORTEST_WORLD - LAUNCH_ZONE;
     for (const stage of STAGES) {
       const lowest = BUBBLE_RADIUS + (stage.pattern.length - 1) * ROW_HEIGHT + BUBBLE_RADIUS;
       expect(deadline - lowest, `stage ${stage.n} clearance`).toBeGreaterThanOrEqual(ROW_HEIGHT * 2 - 1);

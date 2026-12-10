@@ -5,13 +5,14 @@ import { findCluster, findFloating, gridView, type GridView } from '../src/core/
 import { cellKey, neighbors } from '../src/core/hex';
 import { BOMB_RADIUS } from '../src/core/special';
 import { STAGES } from '../src/core/stages';
+import { MIN_VIEW_HEIGHT } from '../src/core/config';
 
 /**
- * World height of the tightest field in real use: the game caps its width at
- * 520px, so a wide desktop gives the board the least air above the cannon. If a
- * stage survives here, it survives on a phone, which is taller.
+ * The shortest world the field ever shows (see `fitView`): a phone gives a
+ * taller world, a short laptop window is letterboxed down to exactly this, so a
+ * stage that survives here survives everywhere.
  */
-const TIGHTEST_FIELD = 1190;
+const TIGHTEST_FIELD = MIN_VIEW_HEIGHT;
 /** A tall phone-shaped field, the other end of the range. */
 const TALL_FIELD = 1560;
 

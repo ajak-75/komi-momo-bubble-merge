@@ -7,7 +7,8 @@
  */
 
 import { BUBBLE_RADIUS, BUBBLE_DIAMETER, BOARD_WIDTH, cellX, cellY } from './core/hex';
-import { COLORS } from './core/config';
+import { COLORS, MIN_VIEW_HEIGHT } from './core/config';
+import { fitView } from './core/view';
 import type { BubbleShooter } from './core/game';
 import type { ColorId, Lang, Point, SpecialKind } from './core/types';
 import { t } from './i18n';
@@ -54,6 +55,8 @@ export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private dpr = 1;
   private scale = 1;
+  /** Left edge of the world inside the canvas, in device pixels. */
+  private offsetX = 0;
   private worldH = 1560;
   private sprites = new Map<ColorId, HTMLImageElement>();
   private particles: Particle[] = [];
@@ -110,15 +113,17 @@ export class Renderer {
     this.dpr = Math.min(3, window.devicePixelRatio || 1);
     this.canvas.width = Math.round(cssW * this.dpr);
     this.canvas.height = Math.round(cssH * this.dpr);
-    this.scale = (cssW * this.dpr) / BOARD_WIDTH;
-    this.worldH = (cssH * this.dpr) / this.scale;
+    const fit = fitView(this.canvas.width / this.dpr, this.canvas.height / this.dpr, this.dpr);
+    this.scale = fit.scale;
+    this.offsetX = fit.offsetX;
+    this.worldH = Math.max(MIN_VIEW_HEIGHT, fit.worldH);
     return this.worldH;
   }
 
   /** Screen (client) point → world point. */
   toWorld(clientX: number, clientY: number): Point {
     const rect = this.canvas.getBoundingClientRect();
-    const x = ((clientX - rect.left) * this.dpr) / this.scale;
+    const x = ((clientX - rect.left) * this.dpr - this.offsetX) / this.scale;
     const y = ((clientY - rect.top) * this.dpr) / this.scale;
     return { x, y };
   }
@@ -382,7 +387,10 @@ export class Renderer {
     this.flash = Math.max(0, this.flash - step * 1.8);
     this.swapPulse = Math.max(0, this.swapPulse - step * 2.6);
 
-    ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#0a0718';
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx.setTransform(this.scale, 0, 0, this.scale, this.offsetX, 0);
     const shakeX = (Math.random() - 0.5) * this.shakeAmt;
     const shakeY = (Math.random() - 0.5) * this.shakeAmt;
     ctx.translate(shakeX, shakeY);
@@ -405,25 +413,37 @@ export class Renderer {
 
     if (this.flash > 0) {
       ctx.fillStyle = `rgba(255,240,210,${this.flash * 0.35})`;
-      ctx.fillRect(-40, -40, BOARD_WIDTH + 80, this.worldH + 80);
+      ctx.fillRect(this.viewLeft - 40, -40, this.viewWidth + 80, this.worldH + 80);
     }
+  }
+
+  /** Left edge of the visible world (negative once the field is letterboxed). */
+  private get viewLeft(): number {
+    return -this.offsetX / this.scale;
+  }
+
+  /** How wide the visible world is, in world units. */
+  private get viewWidth(): number {
+    return this.canvas.width / this.scale;
   }
 
   private drawBackground(): void {
     const ctx = this.ctx;
+    const left = this.viewLeft - 20;
+    const width = this.viewWidth + 40;
     const g = ctx.createLinearGradient(0, 0, 0, this.worldH);
     g.addColorStop(0, '#1d1338');
     g.addColorStop(0.55, '#140d29');
     g.addColorStop(1, '#0a0718');
     ctx.fillStyle = g;
-    ctx.fillRect(-60, -60, BOARD_WIDTH + 120, this.worldH + 120);
+    ctx.fillRect(left, -60, width, this.worldH + 120);
 
     const glow = ctx.createRadialGradient(BOARD_WIDTH / 2, this.worldH * 0.32, 40, BOARD_WIDTH / 2, this.worldH * 0.32, this.worldH * 0.62);
     glow.addColorStop(0, 'rgba(120,80,255,0.16)');
     glow.addColorStop(0.6, 'rgba(80,40,160,0.06)');
     glow.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, BOARD_WIDTH, this.worldH);
+    ctx.fillRect(left, 0, width, this.worldH);
 
     for (const s of this.stars) {
       const tw = 0.35 + 0.65 * Math.abs(Math.sin(this.time * 0.9 + s.phase));
