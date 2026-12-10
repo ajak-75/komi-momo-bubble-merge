@@ -1,3 +1,5 @@
+import { COLORS } from './core/config';
+import type { Mission } from './core/missions';
 import type { Lang } from './core/types';
 
 /** KO / EN. Every string the screen shows lives here (no external font or i18n file). */
@@ -71,6 +73,31 @@ export const STRINGS = {
     outOfShots: 'OUT OF SHOTS',
     aimHint: 'LINE UP THE DOTTED GUIDE',
     rescueHint: 'POP OR DROP THE TREASURE BUBBLE',
+    missionComplete: '🎉 MISSION CLEAR!',
+    reasonDone: 'CLEARED BY',
+    shotBonusLabel: 'SHOT BONUS',
+    rewardLabel: '🎁 REWARD',
+    coins: 'COINS',
+    stamps: 'STAMPS',
+    stampName: 'stamps',
+    coinUnit: 'coins',
+    bombName: 'Bomb',
+    rainbowName: 'Rainbow',
+    bubbleName: 'bubbles',
+    treasureName: 'Treasures',
+    boardName: 'Board',
+    reasonRemove: 'all cleared',
+    reasonRescue: 'all rescued',
+    reasonBoard: 'cleared',
+    doneWord: 'done',
+    itemEmpty: 'No bubbles left — clear a stage to earn more',
+    itemBusy: 'A bubble is already loaded',
+    itemLoaded: 'Bomb loaded — tap to fire',
+    shopHint: 'Spend coins on bubbles',
+    buy: 'BUY',
+    notEnoughCoins: 'Not enough coins',
+    waveLeft: 'waves left',
+    stageShelf: 'STAGES',
   },
   ko: {
     title: '버블 슈터',
@@ -141,8 +168,51 @@ export const STRINGS = {
     outOfShots: '샷을 다 썼어요',
     aimHint: '점선 가이드로 정밀 조준',
     rescueHint: '보물 버블을 터뜨리거나 떨어뜨리세요',
+    missionComplete: '🎉 미션 달성!',
+    reasonDone: '달성 조건',
+    shotBonusLabel: '남은 샷 보너스',
+    rewardLabel: '🎁 획득 보상',
+    coins: '코인',
+    stamps: '스탬프',
+    stampName: '스탬프',
+    coinUnit: '코인',
+    bombName: '폭탄',
+    rainbowName: '무지개',
+    bubbleName: '버블',
+    treasureName: '보물',
+    boardName: '보드',
+    reasonRemove: '모두 없애기',
+    reasonRescue: '모두 구출',
+    reasonBoard: '비우기',
+    doneWord: '완료',
+    itemEmpty: '아이템이 없어요 — 스테이지를 깨서 모아 보세요',
+    itemBusy: '이미 특수 버블이 장전됐어요',
+    itemLoaded: '특수 버블 장전! 눌러서 발사하세요',
+    shopHint: '코인으로 특수 버블을 살 수 있어요',
+    buy: '구매',
+    notEnoughCoins: '코인이 부족해요',
+    waveLeft: '남은 웨이브',
+    stageShelf: '스테이지',
   },
 } as const;
+
+/** One-line name of what a mission counts, for the banner and reason box. */
+export function missionUnit(lang: Lang, mission: Mission): string {
+  if (mission.kind === 'target' && mission.color) {
+    return `${COLORS[mission.color].name[lang]} ${t(lang, 'bubbleName')}`;
+  }
+  if (mission.kind === 'rescue') return t(lang, 'treasureName');
+  if (mission.kind === 'clear') return t(lang, 'boardName');
+  return t(lang, 'bubbleName');
+}
+
+/** The sentence the clear panel puts under "cleared by" — why the stage ended. */
+export function missionReason(lang: Lang, mission: Mission, goal: number): string {
+  const count = lang === 'ko' ? `${goal}개` : `${goal}`;
+  if (mission.kind === 'rescue') return `${missionUnit(lang, mission)} ${count} ${t(lang, 'reasonRescue')} ✓`;
+  if (mission.kind === 'clear') return `${t(lang, 'reasonBoard')} ✓`;
+  return `${missionUnit(lang, mission)} ${count} ${t(lang, 'reasonRemove')} ✓`;
+}
 
 export type StringKey = keyof (typeof STRINGS)['en'];
 

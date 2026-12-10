@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { STAGES, TOTAL_STAGES, buildStageBoard, countColor, isFinalStage, stageSpec } from '../src/core/stages';
+import {
+  STAGES,
+  TOTAL_STAGES,
+  buildStageBoard,
+  countColor,
+  isFinalStage,
+  stageSpec,
+  supply,
+  waveCellCount,
+  waveRow,
+  waveTreasureCount,
+} from '../src/core/stages';
 import { findCluster, findFloating, gridView } from '../src/core/match';
 import { BUBBLE_RADIUS, ROW_HEIGHT, cellKey, colsInRow } from '../src/core/hex';
 import { LAUNCH_ZONE, MIN_VIEW_HEIGHT } from '../src/core/config';
@@ -16,16 +27,22 @@ describe('the twenty-stage road', () => {
     expect(isFinalStage(20)).toBe(true);
   });
 
-  it('gives every stage a name in both languages, a palette and a par', () => {
+  it('gives every stage a name in both languages, a palette, a wave supply and a par', () => {
     for (const stage of STAGES) {
       expect(stage.name.ko.length).toBeGreaterThan(0);
       expect(stage.name.en.length).toBeGreaterThan(0);
       expect(stage.colors.length).toBeGreaterThanOrEqual(3);
       expect(stage.colors.length).toBeLessThanOrEqual(6);
       expect(new Set(stage.colors).size).toBe(stage.colors.length);
-      expect(stage.par).toBeGreaterThanOrEqual(3);
-      expect(stage.par).toBeLessThanOrEqual(40);
-      expect(stage.dropEvery).toBeGreaterThanOrEqual(8);
+      // A par is the shot count a ★★★ run is measured against: minutes of play,
+      // so it is far above the four shots a single static board used to last.
+      expect(stage.par).toBeGreaterThanOrEqual(20);
+      expect(stage.par).toBeLessThanOrEqual(110);
+      // Only the wave feeds the board now; the old timed row drop is off.
+      expect(stage.dropEvery).toBe(0);
+      expect(stage.waves).toBeGreaterThanOrEqual(10);
+      // Enough bubbles for a 40-plus shot round, not a five-shot demo.
+      expect(supply(stage)).toBeGreaterThanOrEqual(220);
     }
   });
 
@@ -37,12 +54,12 @@ describe('the twenty-stage road', () => {
       // two rows above the danger line (checked below).
       expect(rows, `stage ${stage.n} rows`).toBeLessThanOrEqual(10);
       if (stage.n <= 3) {
-        expect(rows, `stage ${stage.n} rows`).toBeGreaterThanOrEqual(4);
-        expect(cells, `stage ${stage.n} cells`).toBeGreaterThanOrEqual(30);
-      } else if (stage.n <= 12) {
-        expect(rows, `stage ${stage.n} rows`).toBeGreaterThanOrEqual(6);
-      } else {
         expect(rows, `stage ${stage.n} rows`).toBeGreaterThanOrEqual(8);
+        expect(cells, `stage ${stage.n} cells`).toBeGreaterThanOrEqual(55);
+      } else if (stage.n <= 12) {
+        expect(rows, `stage ${stage.n} rows`).toBeGreaterThanOrEqual(9);
+      } else {
+        expect(rows, `stage ${stage.n} rows`).toBeGreaterThanOrEqual(10);
       }
     }
   });
@@ -81,29 +98,35 @@ describe('the twenty-stage road', () => {
     }
   });
 
-  it('can keep every mission goal on the board it deals', () => {
+  it('can keep every mission goal it promises, board plus waves', () => {
     for (const stage of STAGES) {
       const cells = buildStageBoard(stage);
+      const total = supply(stage);
       if (stage.mission === 'target') {
         expect(stage.target).toBeDefined();
         expect(stage.colors).toContain(stage.target);
         const share = countColor(cells, stage.target as never);
         // A target asks for most of a colour, not all of it: the last one is
-        // always a hunt with whatever the cannon happens to hold.
-        expect(share).toBeGreaterThanOrEqual(stage.goal);
-        expect(stage.goal).toBeLessThanOrEqual(share - 1);
+        // always a hunt with whatever the cannon happens to hold. The ceiling
+        // keeps dealing that colour, so the goal is measured against the whole
+        // supply, not just the opening board.
+        expect(share).toBeGreaterThanOrEqual(10);
+        expect(stage.goal).toBeLessThanOrEqual(Math.floor(total / stage.colors.length));
       }
       if (stage.mission === 'pop') {
-        expect(cells.length).toBeGreaterThanOrEqual(stage.goal);
+        // A pop goal may ask for more bubbles than the board holds at once —
+        // the waves are what make it reachable — but never more than the stage
+        // can ever deal.
+        expect(stage.goal).toBeGreaterThan(cells.length);
+        expect(stage.goal).toBeLessThanOrEqual(total - 8);
       }
       if (stage.mission === 'rescue') {
         const treasures = cells.filter((cell) => cell.treasure).length;
-        expect(treasures).toBe(stage.goal);
-        expect(stage.goal).toBeGreaterThanOrEqual(2);
-        expect(stage.goal).toBeLessThanOrEqual(5);
-      }
-      if (stage.mission === 'clear') {
-        expect(cells.length).toBeLessThanOrEqual(24);
+        expect(treasures).toBeGreaterThanOrEqual(2);
+        expect(treasures + waveTreasureCount(stage)).toBeGreaterThanOrEqual(stage.goal);
+        expect(stage.goal).toBeGreaterThanOrEqual(5);
+        expect(stage.goal).toBeLessThanOrEqual(15);
+        expect(stage.waveTreasureEvery ?? 0).toBeGreaterThan(0);
       }
     }
   });
@@ -116,6 +139,32 @@ describe('the twenty-stage road', () => {
       expect(a.map((cell) => `${cell.row},${cell.col},${cell.color}`)).toEqual(
         b.map((cell) => `${cell.row},${cell.col},${cell.color}`),
       );
+    }
+  });
+
+  it('feeds the same wave rows every replay', () => {
+    for (const stage of STAGES) {
+      for (const index of [0, 1, 7]) {
+        const row = -1 - index;
+        expect(waveRow(stage, index, colsInRow(row))).toEqual(waveRow(stage, index, colsInRow(row)));
+        expect(waveRow(stage, index, colsInRow(row)).colors).toHaveLength(colsInRow(row));
+      }
+    }
+  });
+
+  it('keeps the wave supply even across the palette', () => {
+    for (const stage of STAGES) {
+      const cells = waveCellCount(stage);
+      expect(cells).toBeGreaterThan(stage.waves * 6);
+      for (const color of stage.colors) {
+        let count = 0;
+        for (let i = 0; i < stage.waves; i++) {
+          const width = colsInRow(-1 - i);
+          count += waveRow(stage, i, width).colors.filter((c) => c === color).length;
+        }
+        // No wave colour is starved, which is what lets a target goal be met.
+        expect(count / cells, `stage ${stage.n} ${color}`).toBeGreaterThan(0.08);
+      }
     }
   });
 

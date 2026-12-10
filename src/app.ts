@@ -1,24 +1,27 @@
 import { MAX_AIM_ANGLE } from './core/aim';
 import { AudioEngine } from './audio';
-import { COLOR_ORDER, COLORS } from './core/config';
+import { BOMB_PRICE, COLOR_ORDER, COLORS, RAINBOW_PRICE } from './core/config';
 import { BubbleShooter } from './core/game';
-import { starCharge } from './core/missions';
+import { starCharge, type Mission } from './core/missions';
+import { payFor, clearReward, type Reward } from './core/rewards';
 import { createRng } from './core/rng';
 import { TOTAL_STAGES, stageSpec } from './core/stages';
 import {
   SAVE_KEY,
+  bankReward,
   loadSave,
   recordRun,
   recordStars,
   rememberLevel,
+  spendCoins,
+  spendItem,
   starsOf,
   totalStars,
   writeSave,
   type SaveData,
 } from './core/storage';
-import type { Lang } from './core/types';
-import type { Mission } from './core/missions';
-import { applyStaticText, t } from './i18n';
+import type { Lang, SpecialKind } from './core/types';
+import { applyStaticText, missionReason, missionUnit, t } from './i18n';
 import { Renderer } from './render';
 
 type Screen = 'menu' | 'game' | 'pause' | 'over' | 'clear';
@@ -33,6 +36,20 @@ const num = (value: number): string => Math.floor(value).toLocaleString();
 
 /** Tap reach of the bubble sitting on the muzzle (world units). */
 const BUBBLE_HIT = 62;
+/** How long the board holds still on a clear, before the panel takes over. */
+const CLEAR_BEAT = 700;
+
+/** Everything the clear panel needs, captured the moment the mission ends. */
+interface ClearInfo {
+  level: number;
+  bonus: number;
+  shotBonus: number;
+  stars: number;
+  final: boolean;
+  reason: string;
+  banner: string;
+  reward: Reward;
+}
 
 export async function bootstrap(): Promise<void> {
   const canvas = $<HTMLCanvasElement>('gameCanvas');
@@ -56,6 +73,9 @@ export async function bootstrap(): Promise<void> {
   let lastCannonTap = 0;
   /** ★ of the stage just cleared: they pay into the next stage's gauge. */
   let pendingStars = 0;
+  /** While a clear is being announced the board is held still. */
+  let pendingClear: ClearInfo | null = null;
+  let clearBeatUntil = 0;
 
   /* --------------------------------------------------------------- screens */
 
@@ -64,6 +84,7 @@ export async function bootstrap(): Promise<void> {
   const overEl = $('screenOver');
   const clearEl = $('screenClear');
   const toastEl = $('toast');
+  const bannerEl = $('missionBanner');
 
   function hideAll(): void {
     menuEl.hidden = true;
@@ -76,31 +97,54 @@ export async function bootstrap(): Promise<void> {
     writeSave(localStorage, save);
   }
 
+  /* ------------------------------------------------------------------ hud */
+
   function syncHud(): void {
     $('scoreValue').textContent = num(game.score);
     $('stageValue').textContent = String(game.level);
-    $('stageMax').textContent = `/ ${TOTAL_STAGES}`;
-    $('stageLabel').textContent = game.isFinal ? t(lang, 'finalBadge') : t(lang, 'stage');
-    $('hudBest').textContent = num(Math.max(save.best, game.score));
-    const every = Math.max(1, game.cfg.dropEvery);
-    const left = Math.max(0, game.shotsUntilRow);
-    $('rowFill').style.width = `${Math.round(((every - left) / every) * 100)}%`;
+    $('stageMax').textContent = `/${TOTAL_STAGES}`;
+    $('stageName').textContent = stageSpec(game.level).name[lang];
     $<HTMLButtonElement>('btnPause').disabled = screen !== 'game';
-    paintRoad($('roadTrack'), game.level);
+    syncWallet();
     syncMission();
   }
 
+  /** Coins and charged bubbles, on the HUD and in the menu shop. */
+  function syncWallet(): void {
+    const coins = num(save.coins);
+    $('coinValue').textContent = coins;
+    $('bombCount').textContent = String(save.items.bomb);
+    $('rainbowCount').textContent = String(save.items.rainbow);
+    $('toolBomb').textContent = String(save.items.bomb);
+    $('toolRainbow').textContent = String(save.items.rainbow);
+    $('menuCoins').textContent = coins;
+    $('menuStamps').textContent = num(save.stamps);
+    $('menuBomb').textContent = String(save.items.bomb);
+    $('menuRainbow').textContent = String(save.items.rainbow);
+    const ready = screen === 'game' && !paused && game.phase === 'ready' && !game.currentSpecial;
+    for (const [id, kind] of [
+      ['btnBomb', 'bomb'],
+      ['btnRainbow', 'rainbow'],
+    ] as const) {
+      const el = $<HTMLButtonElement>(id);
+      el.disabled = !ready || save.items[kind] <= 0;
+      el.classList.toggle('empty', save.items[kind] <= 0);
+      el.classList.toggle('loaded', game.currentSpecial === kind);
+    }
+    $<HTMLButtonElement>('btnBuyBomb').disabled = save.coins < BOMB_PRICE;
+    $<HTMLButtonElement>('btnBuyRainbow').disabled = save.coins < RAINBOW_PRICE;
+  }
+
   /**
-   * The twenty-tick road under the HUD (and on the menu): cleared stages gold,
-   * the stage being played lit, the rest waiting. Seeing the finish line is the
-   * whole point of a 20-stage ladder.
+   * The twenty-tick road on the menu: cleared stages gold, the stage being
+   * played lit, the rest waiting. Seeing the finish line is the whole point of
+   * a 20-stage ladder.
    */
   function paintRoad(el: HTMLElement, current: number): void {
     const sig = `${current}|${Object.keys(save.stars)
       .sort()
       .map((k) => `${k}:${save.stars[k]}`)
       .join(',')}`;
-    // syncHud runs every frame; the road only changes when the stage or a star does.
     if (el.dataset.sig === sig) return;
     if (el.childElementCount === 0) {
       for (let i = 1; i <= TOTAL_STAGES; i++) {
@@ -128,11 +172,6 @@ export async function bootstrap(): Promise<void> {
     return t(lang, 'missionPop');
   }
 
-  function starString(stars: number): string {
-    const filled = Math.max(0, Math.min(3, Math.floor(stars)));
-    return '★'.repeat(filled) + '☆'.repeat(3 - filled);
-  }
-
   function syncMission(): void {
     const m = game.mission;
     // A hand-loaded board without a mission hides the bar (test/hand-stage API only).
@@ -142,25 +181,20 @@ export async function bootstrap(): Promise<void> {
     const icons: Record<Mission['kind'], string> = { target: '◎', pop: '●', rescue: '★', clear: '◍' };
     $('missionIcon').textContent = icons[m.kind];
     $('missionLabel').textContent = missionLabel(m);
-    if (m.kind === 'rescue') {
-      $('missionCount').textContent = progress.done ? '✓' : `${num(progress.have)} / ${num(progress.goal)}`;
-    } else {
-      $('missionCount').textContent = `${num(progress.have)} / ${num(progress.goal)}`;
-    }
+    $('missionCount').textContent = `${num(Math.min(progress.have, progress.goal))} / ${num(progress.goal)}`;
     const fill = $('missionFill');
     fill.style.width = `${Math.round(progress.ratio * 100)}%`;
     fill.classList.toggle('done', progress.done);
-    $('missionStars').textContent = starString(starsOf(save, game.level));
   }
 
   function syncSoundUi(): void {
     $('soundIco').textContent = audio.sfxEnabled ? '♪' : '×';
     $('soundLabel').textContent = t(lang, audio.sfxEnabled ? 'sfxOn' : 'sfxOff');
-    for (const id of ['btnSfx', 'btnSfxPause']) {
+    for (const id of ['btnSfxPause']) {
       const el = document.getElementById(id);
       if (el) el.classList.toggle('off', !audio.sfxEnabled);
     }
-    for (const id of ['btnBgm', 'btnBgmPause']) {
+    for (const id of ['btnBgmPause']) {
       const el = document.getElementById(id);
       if (el) el.classList.toggle('off', !audio.bgmEnabled);
     }
@@ -174,7 +208,7 @@ export async function bootstrap(): Promise<void> {
     document.title = `KOMI & MOMO ${t(lang, 'title')}`;
     syncSoundUi();
     renderMenuStats();
-    syncMission();
+    syncHud();
   }
 
   function renderMenuStats(): void {
@@ -185,6 +219,7 @@ export async function bootstrap(): Promise<void> {
     $('continueStage').textContent = `${t(lang, 'stage')} ${Math.min(save.level, TOTAL_STAGES)} / ${TOTAL_STAGES}`;
     paintRoad($('menuRoad'), Math.min(save.level, TOTAL_STAGES));
     $('roadCaption').textContent = t(lang, 'roadCaption');
+    syncWallet();
   }
 
   function setLang(next: Lang): void {
@@ -197,6 +232,9 @@ export async function bootstrap(): Promise<void> {
   function showMenu(): void {
     screen = 'menu';
     paused = true;
+    hideToast();
+    pendingClear = null;
+    bannerEl.hidden = true;
     hideAll();
     document.body.classList.add('menu-open');
     menuEl.hidden = false;
@@ -212,10 +250,12 @@ export async function bootstrap(): Promise<void> {
     screen = 'game';
     paused = false;
     pendingStars = 0;
+    pendingClear = null;
+    bannerEl.hidden = true;
     hideAll();
     syncHud();
     // First run teaches the controls; after that every stage opens with its mission.
-    if (save.runs === 0) showToast(t(lang, 'tapHint'), 3000);
+    if (save.runs === 0) showToast(t(lang, 'tapHint'), 3200);
     else announceMission();
   }
 
@@ -227,9 +267,12 @@ export async function bootstrap(): Promise<void> {
   }
 
   function showPause(): void {
-    if (screen !== 'game') return;
+    // The half second between the last pop and the clear panel is not pausable:
+    // the panel is already on its way.
+    if (screen !== 'game' || pendingClear) return;
     screen = 'pause';
     paused = true;
+    hideToast();
     pauseEl.hidden = false;
     save = rememberLevel(save, game.score, game.level);
     persist();
@@ -247,6 +290,7 @@ export async function bootstrap(): Promise<void> {
   function showOver(reason: 'line' = 'line'): void {
     screen = 'over';
     paused = true;
+    hideToast();
     const isRecord = game.score > save.best;
     save = recordRun(save, game.score, game.level);
     persist();
@@ -261,6 +305,43 @@ export async function bootstrap(): Promise<void> {
     syncHud();
   }
 
+  /* --------------------------------------------------------- clear & reward */
+
+  /**
+   * Holds the board still for a beat and says *why* the stage ended.
+   *
+   * The reward is already in the save when this runs — the panel only shows what
+   * was banked — so a refresh in that half second cannot eat a clear.
+   */
+  function announceClear(info: ClearInfo): void {
+    screen = 'game';
+    paused = true;
+    pendingClear = info;
+    clearBeatUntil = performance.now() + CLEAR_BEAT;
+    $('missionBannerTitle').textContent = `${t(lang, 'missionComplete')}`;
+    $('missionBannerBody').textContent = info.banner;
+    bannerEl.hidden = false;
+    bannerEl.classList.remove('show');
+    void bannerEl.offsetWidth;
+    bannerEl.classList.add('show');
+    syncHud();
+  }
+
+  /** The reward as separate chips, so a narrow phone wraps between them. */
+  function rewardChips(el: HTMLElement, reward: Reward): void {
+    const parts = [`🪙 +${num(reward.coins)} ${t(lang, 'coinUnit')}`];
+    if (reward.bomb > 0) parts.push(`💣 ${t(lang, 'bombName')} +${reward.bomb}`);
+    if (reward.rainbow > 0) parts.push(`🌈 ${t(lang, 'rainbowName')} +${reward.rainbow}`);
+    if (reward.stamps > 0) parts.push(`🎖 ${t(lang, 'stampName')} +${reward.stamps}`);
+    el.textContent = '';
+    for (const text of parts) {
+      const chip = document.createElement('span');
+      chip.className = 'rl-item';
+      chip.textContent = text;
+      el.appendChild(chip);
+    }
+  }
+
   /**
    * The stage-clear panel.
    *
@@ -268,24 +349,28 @@ export async function bootstrap(): Promise<void> {
    * ("쾅! 쾅! 쾅!") with a burst ring, a shake and a thud, so a clear reads as a
    * reward instead of a form. Stage 20 turns the same panel into the ending.
    */
-  function showClear(bonus: number, stars: number, final: boolean): void {
+  function showClear(info: ClearInfo): void {
     screen = 'clear';
     paused = true;
-    pendingStars = stars;
-    save = recordStars(save, game.level, stars);
-    save = rememberLevel(save, game.score, Math.min(TOTAL_STAGES, game.level + 1));
-    persist();
+    hideToast();
+    pendingStars = info.stars;
+    bannerEl.hidden = true;
+    const final = info.final;
+    $('clearReasonText').textContent = info.reason;
+    $('clearShotBonus').textContent =
+      info.shotBonus > 0 ? `+${num(info.shotBonus)}` : `0`;
     $('clearScore').textContent = num(game.score);
-    $('clearBonus').textContent = `+${num(bonus)}`;
+    $('clearBonus').textContent = `+${num(info.bonus)}`;
     $('clearStarTotal').textContent = final
       ? `${num(totalStars(save))} / ${TOTAL_STAGES * 3}`
       : num(totalStars(save));
-    $('clearReward').textContent = `${t(lang, 'starReward')} +${starCharge(stars)}%`;
-    $('clearReward').hidden = final;
+    rewardChips($('clearReward'), info.reward);
+    $('clearGauge').textContent = final ? '' : `${t(lang, 'starReward')} +${starCharge(info.stars)}%`;
+    $('clearGauge').hidden = final;
     $('clearTitle').textContent = final ? t(lang, 'grandClear') : t(lang, 'stageClear');
     $('grandBadge').hidden = !final;
     $('clearBody').textContent = final ? t(lang, 'grandBody') : t(lang, 'stageClearBody');
-    $('clearStageLine').textContent = `${t(lang, 'stage')} ${game.level} / ${TOTAL_STAGES} · ${stageSpec(game.level).name[lang]}`;
+    $('clearStageLine').textContent = `${t(lang, 'stage')} ${info.level} / ${TOTAL_STAGES} · ${stageSpec(info.level).name[lang]}`;
     $<HTMLButtonElement>('btnNextStage').textContent = final ? t(lang, 'playAgain') : t(lang, 'nextStage');
     clearEl.classList.toggle('grand', final);
 
@@ -298,7 +383,7 @@ export async function bootstrap(): Promise<void> {
     clearEl.hidden = false;
     syncHud();
     // The panel starts clean and each star lands on top of it, one beat apart.
-    for (let i = 0; i < stars; i++) {
+    for (let i = 0; i < info.stars; i++) {
       window.setTimeout(() => {
         const el = starEls[i];
         if (!el) return;
@@ -319,6 +404,45 @@ export async function bootstrap(): Promise<void> {
     toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), ms);
   }
 
+  /** A toast belongs to the board, not to a panel: close it with the board. */
+  function hideToast(): void {
+    window.clearTimeout(toastTimer);
+    toastEl.classList.remove('show');
+  }
+
+  /* ----------------------------------------------------------------- items */
+
+  /** Pulls a charged bubble out of the bag and loads it on the muzzle. */
+  function useItem(kind: SpecialKind): void {
+    if (screen !== 'game' || paused) return;
+    if (save.items[kind] <= 0) {
+      showToast(t(lang, 'itemEmpty'), 2000);
+      return;
+    }
+    if (!game.loadItem(kind)) {
+      showToast(t(lang, 'itemBusy'), 1600);
+      return;
+    }
+    save = spendItem(save, kind);
+    persist();
+    handleEvents();
+    syncHud();
+  }
+
+  function buyItem(kind: 'bomb' | 'rainbow'): void {
+    const price = kind === 'bomb' ? BOMB_PRICE : RAINBOW_PRICE;
+    const left = payFor(save.coins, price);
+    if (left === null) {
+      showToast(t(lang, 'notEnoughCoins'), 1600);
+      return;
+    }
+    save = spendCoins(save, price);
+    save = bankReward(save, { coins: 0, bomb: kind === 'bomb' ? 1 : 0, rainbow: kind === 'rainbow' ? 1 : 0, stamps: 0 });
+    persist();
+    syncWallet();
+    audio.playUi();
+  }
+
   /* ---------------------------------------------------------------- events */
 
   function handleEvents(): void {
@@ -333,43 +457,36 @@ export async function bootstrap(): Promise<void> {
         case 'pop': {
           for (const cell of ev.cells) {
             const c = game.centerOf(cell.row, cell.col);
-            renderer.burst(c.x, c.y, tintColor(ev.color), 8, 0.9);
+            renderer.burst(c.x, c.y, tintColor(ev.color), 5, 0.8);
           }
-          renderer.burst(ev.at.x, ev.at.y, '#ffe9c4', 12, 1.05);
-          renderer.sparkle(ev.at.x, ev.at.y, '#fff2cf', 3 + Math.min(8, ev.cells.length), 1);
-          renderer.popup(ev.at.x, ev.at.y - 8, `+${ev.points}`, '#ffe6a8', 34 + Math.min(16, ev.cells.length * 2));
-          renderer.shake(3 + ev.cells.length * 0.8);
-          renderer.celebrate(ev.combo >= 2 ? 2 : 1);
-          if (ev.cells.length >= 6) renderer.banner(t(lang, 'superPop'), '#b6ffd8', 74);
-          else if (ev.combo >= 5) renderer.banner(t(lang, 'fever'), '#ff74b8', 84);
-          else if (ev.combo >= 3) renderer.banner(t(lang, 'great'), '#ffd479', 78);
-          else if (ev.combo >= 2) renderer.banner(`${t(lang, 'combo')} x${ev.combo}`, '#9bf0ff', 62);
+          if (ev.cells.length >= 5) {
+            renderer.burst(ev.at.x, ev.at.y, '#ffe9c4', 8, 1);
+            renderer.popup(ev.at.x, ev.at.y - 8, `+${ev.points}`, '#ffe6a8', 30);
+          }
+          renderer.shake(1.4);
+          renderer.celebrate(ev.cells.length >= 5 ? 2 : 1);
+          if (ev.cells.length >= 8) renderer.banner(t(lang, 'superPop'), '#b6ffd8', 58);
           audio.playPop(ev.combo, ev.cells.length);
           break;
         }
         case 'drop':
-          renderer.popup(ev.at.x, ev.at.y, `+${ev.points}`, '#c8ffb0', 30);
-          if (ev.count >= 3) {
-            renderer.banner(t(lang, 'dropBonus'), '#c8ffb0', 68);
+          if (ev.count >= 6) {
+            renderer.popup(ev.at.x, ev.at.y, `+${ev.points}`, '#c8ffb0', 26);
             renderer.celebrate(2);
           }
           audio.playDrop(ev.count);
           break;
         case 'bounce':
-          renderer.popup(ev.at.x, ev.at.y - 30, `+${ev.points}`, '#ffe6a8', 24);
-          renderer.burst(ev.at.x, ev.at.y, '#ffe6a8', 5, 0.7);
           audio.playFloor();
           break;
         case 'bomb': {
           for (const cell of ev.cells) {
             const c = game.centerOf(cell.row, cell.col);
-            renderer.burst(c.x, c.y, '#ffb072', 7, 1);
+            renderer.burst(c.x, c.y, '#ffb072', 4, 0.9);
           }
-          renderer.burst(ev.at.x, ev.at.y, '#ffe1a8', 20, 1.5);
-          renderer.sparkle(ev.at.x, ev.at.y, '#ffd6a4', 10, 1.4);
-          renderer.popup(ev.at.x, ev.at.y - 10, `+${ev.points}`, '#ffcf94', 36);
-          renderer.shake(16);
-          renderer.flashScreen(0.22);
+          renderer.burst(ev.at.x, ev.at.y, '#ffe1a8', 14, 1.3);
+          renderer.popup(ev.at.x, ev.at.y - 10, `+${ev.points}`, '#ffcf94', 32);
+          renderer.shake(9);
           renderer.celebrate(3);
           audio.playBomb();
           break;
@@ -377,49 +494,71 @@ export async function bootstrap(): Promise<void> {
         case 'rainbow': {
           for (const cell of ev.cells) {
             const c = game.centerOf(cell.row, cell.col);
-            renderer.burst(c.x, c.y, tintColor(ev.color), 7, 1);
+            renderer.burst(c.x, c.y, tintColor(ev.color), 4, 0.9);
           }
-          renderer.burst(ev.at.x, ev.at.y, '#ffffff', 16, 1.3);
-          renderer.sparkle(ev.at.x, ev.at.y, '#c8f6ff', 9, 1.3);
-          renderer.popup(ev.at.x, ev.at.y - 10, `+${ev.points}`, '#c8f6ff', 34);
-          renderer.shake(8);
+          renderer.burst(ev.at.x, ev.at.y, '#ffffff', 12, 1.2);
+          renderer.popup(ev.at.x, ev.at.y - 10, `+${ev.points}`, '#c8f6ff', 30);
+          renderer.shake(5);
           renderer.celebrate(3);
           audio.playSpecial();
           break;
         }
         case 'special':
-          renderer.popup(game.launcherX, game.launcherY - 150, t(lang, 'specialReady'), '#ffe6a8', 26);
-          renderer.shake(5);
+          renderer.popup(game.launcherX, game.launcherY - 150, t(lang, 'specialReady'), '#ffe6a8', 24);
           audio.playSpecial();
           showToast(ev.kind === 'bomb' ? t(lang, 'specialBomb') : t(lang, 'specialRainbow'), 1500);
           break;
+        case 'item':
+          renderer.pulseSwap();
+          audio.playUi();
+          showToast(t(lang, 'itemLoaded'), 1400);
+          break;
         case 'treasure':
-          renderer.burst(ev.at.x, ev.at.y, '#ffe08a', 18, 1.4);
-          renderer.sparkle(ev.at.x, ev.at.y, '#ffe08a', 10, 1.3);
-          renderer.popup(ev.at.x, ev.at.y - 12, t(lang, 'treasure'), '#ffe6a8', 30);
+          renderer.burst(ev.at.x, ev.at.y, '#ffe08a', 12, 1.2);
+          renderer.sparkle(ev.at.x, ev.at.y, '#ffe08a', 6, 1.1);
+          renderer.popup(ev.at.x, ev.at.y - 12, t(lang, 'treasure'), '#ffe6a8', 26);
           renderer.celebrate(3);
           audio.playSpecial();
           break;
+        case 'wave':
+          // The ceiling slid a row in: a gentle nudge, nothing louder than that.
+          renderer.shake(4);
+          audio.playRow();
+          break;
         case 'row':
-          renderer.shake(11);
-          renderer.flashScreen(0.16);
+          renderer.shake(6);
           audio.playRow();
           break;
         case 'miss':
           break;
-        case 'clear':
+        case 'clear': {
           if (ev.final) audio.playGrand();
           else audio.playClear();
-          renderer.flashScreen(0.4);
-          renderer.celebrate(5);
-          for (let i = 0; i < 18; i++) {
-            renderer.burst(90 + Math.random() * 540, 160 + Math.random() * 420, tintColor(COLOR_ORDER[i % 6]), 6, 1.1);
+          renderer.celebrate(4);
+          for (let i = 0; i < 8; i++) {
+            renderer.burst(140 + Math.random() * 440, 200 + Math.random() * 320, tintColor(COLOR_ORDER[i % 6]), 4, 1);
           }
-          for (let i = 0; i < 26; i++) {
-            renderer.sparkle(90 + Math.random() * 540, 140 + Math.random() * 460, '#fff0c8', 1, 1.2);
-          }
-          showClear(ev.bonus, ev.stars ?? 1, ev.final);
+          const reward = clearReward(ev.stars, ev.level, save.stamps);
+          save = recordStars(save, ev.level, ev.stars);
+          save = rememberLevel(save, game.score, Math.min(TOTAL_STAGES, ev.level + 1));
+          save = bankReward(save, reward);
+          persist();
+          const m = game.mission;
+          const info: ClearInfo = {
+            level: ev.level,
+            bonus: ev.bonus,
+            shotBonus: ev.shotBonus,
+            stars: ev.stars,
+            final: ev.final,
+            reason: m ? missionReason(lang, m, ev.mission?.goal ?? 0) : '',
+            banner: m
+              ? `${missionUnit(lang, m)} ${num(ev.mission?.goal ?? 0)}/${num(ev.mission?.goal ?? 0)} ${t(lang, 'doneWord')}`
+              : '',
+            reward,
+          };
+          announceClear(info);
           break;
+        }
         case 'over':
           audio.playGameOver();
           showOver(ev.reason ?? 'line');
@@ -528,6 +667,10 @@ export async function bootstrap(): Promise<void> {
         e.preventDefault();
       } else if (e.key === 's' || e.key === 'S') {
         game.swap();
+      } else if (e.key === 'b' || e.key === 'B') {
+        useItem('bomb');
+      } else if (e.key === 'r' || e.key === 'R') {
+        useItem('rainbow');
       }
     }
     if (e.key === 'Escape') {
@@ -546,6 +689,10 @@ export async function bootstrap(): Promise<void> {
   $('btnPauseMenu').addEventListener('click', () => showMenu());
   $('btnRestart').addEventListener('click', () => startGame(1));
   $('btnOverMenu').addEventListener('click', () => showMenu());
+  $('btnBomb').addEventListener('click', () => useItem('bomb'));
+  $('btnRainbow').addEventListener('click', () => useItem('rainbow'));
+  $('btnBuyBomb').addEventListener('click', () => buyItem('bomb'));
+  $('btnBuyRainbow').addEventListener('click', () => buyItem('rainbow'));
   $('btnNextStage').addEventListener('click', () => {
     if (game.isFinal) {
       startGame(1, 0);
@@ -561,20 +708,6 @@ export async function bootstrap(): Promise<void> {
   });
   $('btnClearMenu').addEventListener('click', () => showMenu());
 
-  $('btnSfx').addEventListener('click', (e) => {
-    e.stopPropagation();
-    save = { ...save, settings: { ...save.settings, sfx: !audio.sfxEnabled } };
-    audio.setSfx(!audio.sfxEnabled);
-    persist();
-    syncSoundUi();
-  });
-  $('btnBgm').addEventListener('click', (e) => {
-    e.stopPropagation();
-    save = { ...save, settings: { ...save.settings, bgm: !audio.bgmEnabled } };
-    audio.setBgm(!audio.bgmEnabled);
-    persist();
-    syncSoundUi();
-  });
   $('btnSound').addEventListener('click', () => {
     const on = !(audio.sfxEnabled || audio.bgmEnabled);
     audio.setSfx(on);
@@ -599,7 +732,7 @@ export async function bootstrap(): Promise<void> {
   $('btnLangPause').addEventListener('click', () => setLang(lang === 'ko' ? 'en' : 'ko'));
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && screen === 'game') showPause();
+    if (document.hidden && screen === 'game' && !pendingClear) showPause();
   });
 
   // Menu bubble strip
@@ -633,9 +766,16 @@ export async function bootstrap(): Promise<void> {
   const frame = (now: number): void => {
     const dt = (now - last) / 1000;
     last = now;
-    if (screen === 'game' && !paused) {
+    // A clear holds the board still for a beat, then the panel takes over.
+    const frozen = pendingClear !== null && now < clearBeatUntil;
+    if (screen === 'game' && !paused && !frozen) {
       game.update(dt);
       handleEvents();
+    }
+    if (pendingClear && now >= clearBeatUntil) {
+      const info = pendingClear;
+      pendingClear = null;
+      showClear(info);
     }
     renderer.render(game, dt, lang);
     requestAnimationFrame(frame);

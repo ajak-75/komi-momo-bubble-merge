@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BubbleShooter } from '../src/core/game';
 import type { GameEvent } from '../src/core/game';
-import { CLEAR_BONUS, POP_BASE } from '../src/core/config';
+import { CLEAR_BONUS, POP_BASE, SHOT_BONUS } from '../src/core/config';
 import { createRng } from '../src/core/rng';
 import { defaultSave, recordStars, starsOf, totalStars } from '../src/core/storage';
 import { TOTAL_STAGES, stageSpec } from '../src/core/stages';
@@ -37,7 +37,10 @@ describe('stages', () => {
     game.startLevel(1);
     const spec = stageSpec(1);
     expect(game.count).toBe(game.bubbles().length);
-    expect(game.mission).toMatchObject({ kind: 'target', color: spec.target, par: spec.par });
+    expect(game.mission).toMatchObject({ kind: spec.mission, par: spec.par });
+    if (spec.mission === 'target') expect(game.mission?.color).toBe(spec.target);
+    expect(game.waveTotal).toBe(spec.waves);
+    expect(game.wavesLeft).toBe(spec.waves);
     expect(game.cfg.dropEvery).toBe(spec.dropEvery);
     expect(game.cfg.colors).toEqual(spec.colors);
   });
@@ -119,7 +122,10 @@ describe('stages', () => {
         expect(game.mission?.color).toBe(spec.target);
       }
       if (spec.mission === 'rescue') {
-        expect(game.bubbles().filter((b) => b.treasure)).toHaveLength(spec.goal);
+        // The opening board carries some of the treasures and the ceiling feeds
+        // the rest, so the two together have to cover the goal.
+        expect(game.bubbles().filter((b) => b.treasure).length).toBeGreaterThanOrEqual(2);
+        expect(game.mission?.goal).toBe(spec.goal);
       }
       expect(game.phase).toBe('ready');
       expect(game.count).toBeGreaterThan(0);
@@ -152,7 +158,9 @@ describe('stages', () => {
     );
     game.fire();
     fly(game);
-    expect(game.score).toBe(POP_BASE * 3 + CLEAR_BONUS * 4);
+    // par 86 against one shot: the shot bonus is the unused shots.
+    expect(game.shotBonus).toBe((spec.par - 1) * SHOT_BONUS);
+    expect(game.score).toBe(POP_BASE * 3 + CLEAR_BONUS * 4 + game.shotBonus);
   });
 });
 

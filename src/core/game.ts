@@ -21,16 +21,20 @@ import {
   CHARGE_PER_POP,
   CLEAR_BONUS,
   DROP_POINTS,
+  FEED_EVERY,
   LAUNCH_ZONE,
   POP_BASE,
   POP_EXTRA,
+  SHOT_BONUS,
   SHOT_SPEED,
+  WAVE_HOLD_ROWS,
   comboMultiplier,
   type LevelConfig,
 } from './config';
 import {
   BOARD_WIDTH,
   BUBBLE_RADIUS,
+  ROW_HEIGHT,
   cellKey,
   cellFromPoint,
   cellX,
@@ -42,7 +46,7 @@ import {
 import { findCluster, findFloating, gridView } from './match';
 import { starsFor, type Mission } from './missions';
 import { BOMB_RADIUS, inBlast, nextSpecialKind, rainbowColorAt } from './special';
-import { TOTAL_STAGES, buildStageBoard, stageSpec, type StageSpec } from './stages';
+import { TOTAL_STAGES, buildStageBoard, stageSpec, waveCellCount, waveRow, type StageSpec } from './stages';
 import type { Rng } from './rng';
 import type { Bubble, Cell, ColorId, FallingBubble, Phase, SpecialKind } from './types';
 
@@ -57,8 +61,22 @@ export type GameEvent =
   | { type: 'row' }
   | { type: 'miss' }
   | { type: 'special'; kind: SpecialKind }
+  | { type: 'item'; kind: SpecialKind }
   | { type: 'treasure'; at: { x: number; y: number } }
-  | { type: 'clear'; level: number; bonus: number; stars: number; final: boolean }
+  /** A fresh row just slid in from the ceiling (the board was cleared down). */
+  | { type: 'wave'; left: number }
+  | {
+      type: 'clear';
+      level: number;
+      bonus: number;
+      shotBonus: number;
+      stars: number;
+      final: boolean;
+      /** What the mission asked for and how much of it was done. */
+      mission: { kind: Mission['kind']; have: number; goal: number } | null;
+      shots: number;
+      par: number;
+    }
   | { type: 'over'; reason: 'line' }
   | { type: 'swap' };
 
@@ -100,7 +118,15 @@ export class BubbleShooter {
   angle = 0;
   shots = 0;
   shotsUntilRow = 9;
-  cfg: LevelConfig = { level: 1, rows: 3, colors: ['pink', 'mint', 'sky'], dropEvery: 12 };
+  cfg: LevelConfig = { level: 1, rows: 3, colors: ['pink', 'mint', 'sky'], dropEvery: 0 };
+  /** Rows the ceiling will still slide in above the board this stage. */
+  wavesLeft = 0;
+  waveTotal = 0;
+  /** Rows fed so far, and the bubbles removed since the last feed. */
+  wavesFed = 0;
+  private clearedSinceWave = 0;
+  /** Paid for the shots left under par when the stage was cleared. */
+  shotBonus = 0;
   mission: Mission | null = null;
   /** ★ earned when the stage was cleared, 0 until then. */
   stars = 0;
@@ -165,6 +191,35 @@ export class BubbleShooter {
     return stageSpec(this.level);
   }
 
+  /**
+   * How tall the stack may stand before the ceiling waits.
+   *
+   * A new row is only ever fed while at least three rows of air are left under
+   * the lowest bubble, and the feed itself eats one of them. So the ceiling can
+   * bring the stack down to two rows above the danger line and never further:
+   * the last two rows are always the player's to lose.
+   */
+  get holdRows(): number {
+    return Math.max(6, Math.min(WAVE_HOLD_ROWS, this.rowsAboveLine()));
+  }
+
+  /** Rows of air left between the lowest bubble and the danger line. */
+  rowsAboveLine(): number {
+    let lowest = Number.NEGATIVE_INFINITY;
+    for (const b of this.grid.values()) lowest = Math.max(lowest, b.row);
+    if (!Number.isFinite(lowest)) return 99;
+    const bottom = cellY(lowest, this.topRow, this.ceilingY) + BUBBLE_RADIUS;
+    return (this.deadlineY - bottom) / ROW_HEIGHT;
+  }
+
+  /** Rows from the ceiling down to the lowest bubble still on the board. */
+  boardRows(): number {
+    let lowest = Number.NEGATIVE_INFINITY;
+    for (const b of this.grid.values()) lowest = Math.max(lowest, b.row);
+    if (!Number.isFinite(lowest)) return 0;
+    return Math.max(0, lowest - this.topRow + 1);
+  }
+
   /** True on stage 20, the last board of the road. */
   get isFinal(): boolean {
     return this.level >= TOTAL_STAGES;
@@ -215,6 +270,11 @@ export class BubbleShooter {
     this.combo = 0;
     this.shots = 0;
     this.angle = 0;
+    this.wavesLeft = spec.waves;
+    this.waveTotal = spec.waves;
+    this.wavesFed = 0;
+    this.clearedSinceWave = 0;
+    this.shotBonus = 0;
     this.generate(spec);
     this.setupMission(opts.charge ?? 0);
     this.current = this.pickColor();
@@ -250,15 +310,20 @@ export class BubbleShooter {
     const kind = spec.mission;
     if (kind === 'target') {
       const color = spec.target ?? spec.colors[0];
+      // The goal may not ask for more of a colour than the stage can ever
+      // deliver — the starting board plus every row the ceiling will feed.
+      const supply = Math.floor((cells.length + waveCellCount(spec)) / spec.colors.length);
       const total = cells.filter((b) => b.color === color).length;
-      this.mission = { kind, color, goal: Math.max(1, Math.min(spec.goal, total)), par: spec.par };
+      const ceiling = Math.max(total, supply);
+      this.mission = { kind, color, goal: Math.max(1, Math.min(spec.goal, ceiling - 1)), par: spec.par };
     } else if (kind === 'rescue') {
       this.mission = { kind, goal: Math.max(1, spec.goal), par: spec.par };
       if (!cells.some((b) => b.treasure)) this.markTreasure();
     } else {
       // "Empty the board" keeps a two-bubble grace: nobody enjoys hunting the
       // last loner with whatever colour the cannon happens to hold.
-      const goal = kind === 'clear' ? Math.max(1, cells.length - 2) : spec.goal;
+      const ceiling = cells.length + waveCellCount(spec) - 8;
+      const goal = kind === 'clear' ? Math.max(1, cells.length - 2) : Math.max(1, Math.min(spec.goal, ceiling));
       this.mission = { kind, goal, par: spec.par };
     }
   }
@@ -328,6 +393,11 @@ export class BubbleShooter {
     this.startCount = this.grid.size;
     this.startScore = this.score;
     this.clearedBonus = 0;
+    this.wavesLeft = 0;
+    this.waveTotal = 0;
+    this.wavesFed = 0;
+    this.clearedSinceWave = 0;
+    this.shotBonus = 0;
     if (this.mission?.kind === 'rescue') this.markTreasure();
   }
 
@@ -379,6 +449,20 @@ export class BubbleShooter {
     this.next = color;
     this.nextSpecial = special;
     this.events.push({ type: 'swap' });
+  }
+
+  /**
+   * Loads a charged bubble the player owns into the cannon.
+   *
+   * The item buttons beside the launcher call this; the caller has already taken
+   * the bubble out of the save. Only a ready cannon with nothing charged can
+   * take one, so a bubble is never silently swallowed.
+   */
+  loadItem(kind: SpecialKind): boolean {
+    if (this.phase !== 'ready' || this.currentSpecial) return false;
+    this.currentSpecial = kind;
+    this.events.push({ type: 'item', kind });
+    return true;
   }
 
   /* -------------------------------------------------------------- update */
@@ -602,6 +686,7 @@ export class BubbleShooter {
       this.grid.delete(key);
       removed.push(bubble);
       this.popped += 1;
+      this.clearedSinceWave += 1;
       if (bubble.treasure) {
         bubble.treasure = false;
         this.rescued += 1;
@@ -658,24 +743,125 @@ export class BubbleShooter {
   private resolveShotEnd(): void {
     this.shotsUntilRow -= 1;
 
-    if (this.missionDone || this.grid.size === 0) {
-      const bonus = CLEAR_BONUS * this.level;
-      this.score += bonus;
-      this.clearedBonus = bonus;
-      this.stars = starsFor(Math.max(1, this.shots), this.mission?.par ?? 6);
-      this.phase = 'cleared';
-      this.events.push({
-        type: 'clear',
-        level: this.level,
-        bonus,
-        stars: this.stars,
-        final: this.isFinal,
-      });
+    if (this.missionDone) {
+      this.clearStage();
       return;
     }
 
-    if (this.shotsUntilRow <= 0) this.dropRow();
+    // A cut that takes the whole board still has waves coming: the ceiling
+    // refills instead of pretending the stage is over.
+    if (this.grid.size === 0 && this.wavesLeft > 0) {
+      this.feedWave();
+      this.checkDeadline();
+      return;
+    }
+    if (this.grid.size === 0) {
+      this.clearStage();
+      return;
+    }
+
+    if (this.cfg.dropEvery > 0 && this.shotsUntilRow <= 0) this.dropRow();
+    this.maybeFeedWave();
     this.checkDeadline();
+  }
+
+  /** Ends the stage: clear bonus, shot bonus, stars and the reason it ended. */
+  private clearStage(): void {
+    const bonus = CLEAR_BONUS * this.level;
+    const par = this.mission?.par ?? 6;
+    const used = Math.max(1, this.shots);
+    this.shotBonus = Math.max(0, par - used) * SHOT_BONUS;
+    this.score += bonus + this.shotBonus;
+    this.clearedBonus = bonus + this.shotBonus;
+    this.stars = starsFor(used, par);
+    this.phase = 'cleared';
+    const progress = this.missionProgress();
+    this.events.push({
+      type: 'clear',
+      level: this.level,
+      bonus,
+      shotBonus: this.shotBonus,
+      stars: this.stars,
+      final: this.isFinal,
+      mission: this.mission
+        ? { kind: this.mission.kind, have: Math.min(progress.have, progress.goal), goal: progress.goal }
+        : null,
+      shots: used,
+      par,
+    });
+  }
+
+  /**
+   * Feeds one row from the ceiling once the player has cleared a little of the
+   * board — the treadmill that turns one static board into a long round.
+   *
+   * Two guards keep it on the player's side: a row only arrives after `FEED_EVERY`
+   * bubbles have actually been removed (so a stalled board is never buried), and
+   * only while three rows of air are left above the danger line (so the ceiling
+   * can never squeeze the stack onto the line by itself).
+   */
+  private maybeFeedWave(): void {
+    if (this.wavesLeft <= 0) return;
+    if (this.clearedSinceWave < FEED_EVERY) return;
+    if (this.rowsAboveLine() < 3) return;
+    this.feedWave();
+  }
+
+  /** Slides one planned row in above the board (the ceiling scrolling down). */
+  feedWave(): boolean {
+    if (this.wavesLeft <= 0) return false;
+    const row = this.topRow - 1;
+    this.topRow = row;
+    const cols = colsInRow(row);
+    const plan = waveRow(this.spec, this.wavesFed, cols);
+    this.wavesFed += 1;
+    this.wavesLeft -= 1;
+    this.clearedSinceWave = 0;
+    for (let col = 0; col < cols; col++) {
+      const treasure = plan.treasureCol === col;
+      this.grid.set(cellKey(row, col), {
+        row,
+        col,
+        color: plan.colors[col] ?? this.cfg.colors[0],
+        treasure: treasure || undefined,
+      });
+    }
+    this.repairWave(row, cols);
+    this.events.push({ type: 'wave', left: this.wavesLeft });
+    return true;
+  }
+
+  /**
+   * A fed row must not land as a ready-made triple: a wave is a fresh puzzle,
+   * not a free pop. Every cell of the row takes the palette colour that leaves
+   * the smallest cluster around it, and a cell that cannot avoid a three simply
+   * leaves a gap in the ceiling row — the row below is anchored by the rest.
+   */
+  private repairWave(row: number, cols: number): void {
+    const palette = this.cfg.colors;
+    for (let col = 0; col < cols; col++) {
+      const bubble = this.grid.get(cellKey(row, col));
+      if (!bubble) continue;
+      const keep = bubble.color;
+      let bestColor = keep;
+      let bestSize = findCluster(gridView(this.grid.values()), { row, col }).length;
+      if (bestSize < 3) continue;
+      for (const color of palette) {
+        if (color === keep) continue;
+        bubble.color = color;
+        const size = findCluster(gridView(this.grid.values()), { row, col }).length;
+        if (size < bestSize) {
+          bestSize = size;
+          bestColor = color;
+        }
+      }
+      if (bestSize < 3) {
+        bubble.color = bestColor;
+        continue;
+      }
+      // No colour fits: the bubble stays out of this wave instead.
+      this.grid.delete(cellKey(row, col));
+    }
   }
 
   dropRow(): void {

@@ -6,6 +6,7 @@ import { cellKey, neighbors } from '../src/core/hex';
 import { BOMB_RADIUS } from '../src/core/special';
 import { STAGES } from '../src/core/stages';
 import { MIN_VIEW_HEIGHT } from '../src/core/config';
+import { starsFor } from '../src/core/missions';
 
 /**
  * The shortest world the field ever shows (see `fitView`): a phone gives a
@@ -80,6 +81,7 @@ function playStage(stage: number, maxShots: number, height: number) {
   const game = new BubbleShooter(createRng(7000 + stage), height);
   game.startLevel(stage);
   game.takeEvents();
+  let fed = 0;
   while (game.phase === 'ready' && game.shots < maxShots) {
     bestAngle(game);
     game.fire();
@@ -89,18 +91,19 @@ function playStage(stage: number, maxShots: number, height: number) {
       game.update(1 / 120);
     }
     game.takeEvents();
+    fed = game.wavesFed;
   }
-  return { cleared: game.phase === 'cleared', shots: game.shots, left: game.count };
+  return { cleared: game.phase === 'cleared', over: game.phase === 'over', shots: game.shots, left: game.count, fed, stars: game.stars };
 }
 
 describe('stage balance', () => {
   it('lets a reasonable player clear every stage on the tightest field and a tall one', () => {
     const report: string[] = [];
     for (const stage of STAGES) {
-      const tight = playStage(stage.n, 60, TIGHTEST_FIELD);
-      const tall = playStage(stage.n, 60, TALL_FIELD);
+      const tight = playStage(stage.n, 160, TIGHTEST_FIELD);
+      const tall = playStage(stage.n, 160, TALL_FIELD);
       report.push(
-        `${String(stage.n).padStart(2, ' ')} ${stage.mission.padEnd(6, ' ')} par=${stage.par} tight=${tight.shots}${tight.cleared ? '' : '!'} tall=${tall.shots}${tall.cleared ? '' : '!'} left=${tight.left}`,
+        `${String(stage.n).padStart(2, ' ')} ${stage.mission.padEnd(6, ' ')} par=${stage.par} tight=${tight.shots}${tight.cleared ? '' : '!'} tall=${tall.shots}${tall.cleared ? '' : '!'} fed=${tight.fed} left=${tight.left} stars=${tight.stars}`,
       );
       expect(
         tight.cleared,
@@ -116,6 +119,12 @@ describe('stage balance', () => {
         tight.shots,
         `stage ${stage.n} took ${tight.shots} shots against par ${stage.par}`,
       ).toBeLessThanOrEqual(stage.par + 2);
+      // The point of the rebuild: a round is minutes of shooting, not five taps.
+      expect(tight.shots, `stage ${stage.n} is still a short round`).toBeGreaterThanOrEqual(35);
+      expect(tight.shots, `stage ${stage.n} runs too long`).toBeLessThanOrEqual(120);
+      // And the ceiling really is what carries it.
+      expect(tight.fed, `stage ${stage.n} never saw a wave`).toBeGreaterThan(0);
+      expect(starsFor(tight.shots, stage.par)).toBeGreaterThanOrEqual(1);
     }
     // eslint-disable-next-line no-console
     console.log(report.join('\n'));

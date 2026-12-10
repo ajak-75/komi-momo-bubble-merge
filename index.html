@@ -6,7 +6,7 @@
     <title>KOMI &amp; MOMO BUBBLE SHOOTER</title>
     <meta
       name="description"
-      content="코미와 모모를 대포로 쏘아 같은 버블 3개를 터뜨리는 클래식 버블 슈터. 스테이지 1부터 최종 20까지 이어지는 로드맵, 별 3개가 쾅쾅 찍히는 클리어 연출, COMBO·GREAT·FEVER 콤보 배너, 낙하 바운스 보너스, 발사대 옆 코미·모모 리액션. Ajak Studio의 무료 웹게임."
+      content="코미와 모모를 대포로 쏘아 같은 버블 3개를 터뜨리는 클래식 버블 슈터. 한 판 40~100발을 쏘는 긴 웨이브 보드, 클리어 이유를 그대로 보여 주는 클리어 패널, 코인·폭탄·무지개 아이템 보상. Ajak Studio의 무료 웹게임."
     />
     <meta name="theme-color" content="#0d0820" />
     <meta name="color-scheme" content="dark" />
@@ -21,7 +21,7 @@
     <meta property="og:title" content="KOMI &amp; MOMO BUBBLE SHOOTER" />
     <meta
       property="og:description"
-      content="스테이지 1 → 최종 20까지 이어지는 버블 슈터 로드맵. ★★★ 쾅! 클리어 연출, COMBO·GREAT·FEVER 콤보, 낙하 바운스 보너스, 발사대 옆 코미&모모 리액션."
+      content="한 판 40~100발을 쏘는 긴 웨이브 보드. 클리어 이유가 보이는 클리어 패널, 코인·폭탄·무지개 아이템 보상, 깔끔한 2줄 HUD."
     />
     <meta property="og:url" content="https://ajak-75.github.io/komi-momo-bubble-merge/" />
     <meta property="og:image" content="https://ajak-75.github.io/komi-momo-bubble-merge/assets/og-cover.jpg" />
@@ -42,40 +42,38 @@
         <div class="board" id="board">
           <!-- ================================ hud =============================== -->
           <header class="hud" id="hud">
-            <div class="hud-row">
-              <div class="hud-stat">
-                <span class="hud-label" data-i18n="score">SCORE</span>
-                <b id="scoreValue">0</b>
-              </div>
-              <div class="hud-stat hud-stage">
-                <span class="hud-label" id="stageLabel" data-i18n="stage">STAGE</span>
-                <span class="stage-line"><b id="stageValue">1</b><i class="stage-max" id="stageMax">/ 20</i></span>
-              </div>
-              <div class="hud-stat hud-best">
-                <span class="hud-label" data-i18n="best">BEST</span>
-                <b id="hudBest">0</b>
-              </div>
-              <div class="hud-buttons">
-                <button class="icon-btn" id="btnSfx" type="button" aria-label="SFX">♪</button>
-                <button class="icon-btn" id="btnBgm" type="button" aria-label="MUSIC">♫</button>
+            <!-- Line 1: where I am, what I own. -->
+            <div class="hud-line hud-top">
+              <span class="stage-pill"><b id="stageValue">1</b><i id="stageMax">/20</i></span>
+              <span class="stage-name" id="stageName"></span>
+              <div class="wallet">
+                <span class="coin-chip" aria-hidden="true"><span>🪙</span><b id="coinValue">0</b></span>
+                <span class="item-chip" aria-hidden="true"><span>💣</span><b id="bombCount">0</b></span>
+                <span class="item-chip" aria-hidden="true"><span>🌈</span><b id="rainbowCount">0</b></span>
                 <button class="icon-btn" id="btnPause" type="button" data-i18n-aria="pause" aria-label="Pause">❙❙</button>
               </div>
             </div>
-            <div class="road" id="roadTrack" aria-hidden="true"></div>
-            <div class="mission" id="missionBar">
-              <div class="mission-head">
-                <span class="mission-ico" id="missionIcon" aria-hidden="true">◎</span>
-                <span class="mission-label" id="missionLabel">MISSION</span>
-                <b class="mission-count" id="missionCount">0/0</b>
-                <span class="mission-stars" id="missionStars" aria-hidden="true">☆☆☆</span>
-              </div>
+            <!-- Line 2: the goal, and the only numbers that matter. -->
+            <div class="hud-line hud-mission" id="missionBar">
+              <span class="mission-ico" id="missionIcon" aria-hidden="true">◎</span>
+              <span class="mission-label" id="missionLabel">MISSION</span>
+              <b class="mission-count" id="missionCount">0/0</b>
               <div class="mission-track" aria-hidden="true"><i id="missionFill"></i></div>
+              <span class="hud-score" id="scoreValue">0</span>
             </div>
-            <div class="rowbar" aria-hidden="true"><i id="rowFill"></i></div>
           </header>
 
           <div class="field" id="field">
             <canvas id="gameCanvas" aria-label="KOMI & MOMO bubble shooter play field"></canvas>
+            <!-- Charged bubbles, right at the launcher where the thumb rests. -->
+            <div class="field-tools">
+              <button class="tool-btn" id="btnBomb" type="button" data-i18n-aria="bombName" aria-label="Bomb">
+                <span>💣</span><b id="toolBomb">0</b>
+              </button>
+              <button class="tool-btn" id="btnRainbow" type="button" data-i18n-aria="rainbowName" aria-label="Rainbow">
+                <span>🌈</span><b id="toolRainbow">0</b>
+              </button>
+            </div>
           </div>
 
           <!-- =============================== menu ============================== -->
@@ -110,7 +108,18 @@
               <div class="menu-chips">
                 <div class="best-chip"><span data-i18n="best">BEST</span><b id="menuBest">0</b></div>
                 <div class="best-chip star-chip"><span data-i18n="starsTotal">STARS</span><b id="menuStars">0</b></div>
+                <div class="best-chip"><span data-i18n="stamps">STAMPS</span><b id="menuStamps">0</b></div>
               </div>
+              <div class="wallet-row">
+                <span class="coin-chip big" aria-hidden="true"><span>🪙</span><b id="menuCoins">0</b></span>
+                <button class="shop-btn" id="btnBuyBomb" type="button">
+                  <span>💣</span><b id="menuBomb">0</b><i>🪙120</i>
+                </button>
+                <button class="shop-btn" id="btnBuyRainbow" type="button">
+                  <span>🌈</span><b id="menuRainbow">0</b><i>🪙300</i>
+                </button>
+              </div>
+              <p class="shop-hint" id="shopHint" data-i18n="shopHint"></p>
               <button class="btn primary" id="btnPlay" type="button" data-i18n="play">PLAY</button>
               <button class="btn ghost" id="btnContinue" type="button" hidden>
                 <span data-i18n="continueAt">CONTINUE</span>
@@ -163,6 +172,17 @@
           <!-- =========================== stage clear ========================== -->
           <div class="overlay center clear-screen" id="screenClear" hidden>
             <div class="panel">
+              <!-- Why the stage ended, said first and said big. -->
+              <div class="reason-box" id="clearReason">
+                <p class="reason-line">
+                  <span data-i18n="reasonDone">CLEARED BY</span>
+                  <b id="clearReasonText"></b>
+                </p>
+                <p class="reason-line" id="shotBonusLine">
+                  <span data-i18n="shotBonusLabel">SHOT BONUS</span>
+                  <b id="clearShotBonus">+0</b>
+                </p>
+              </div>
               <h2 class="panel-title clear-title" id="clearTitle" data-i18n="stageClear">STAGE CLEAR</h2>
               <p class="grand-badge" id="grandBadge" hidden>🏆 <span id="grandBadgeText">GRAND CLEAR!</span></p>
               <p class="clear-stage-line" id="clearStageLine">STAGE 1 / 20</p>
@@ -184,12 +204,22 @@
                   <b id="clearStarTotal">0</b>
                 </div>
               </div>
-              <p class="star-reward" id="clearReward"></p>
+              <div class="reward-line">
+                <span class="rl-label" data-i18n="rewardLabel">🎁 획득 보상</span>
+                <span class="rl-items" id="clearReward"></span>
+              </div>
+              <p class="star-reward" id="clearGauge"></p>
               <div class="panel-actions">
                 <button class="btn primary" id="btnNextStage" type="button" data-i18n="nextStage">NEXT STAGE</button>
                 <button class="btn ghost" id="btnClearMenu" type="button" data-i18n="main">MAIN</button>
               </div>
             </div>
+          </div>
+
+          <!-- the 0.7s beat between the last pop and the clear panel -->
+          <div class="mission-banner" id="missionBanner" hidden aria-live="polite">
+            <span class="mb-title" id="missionBannerTitle">🎉 미션 달성!</span>
+            <span class="mb-body" id="missionBannerBody"></span>
           </div>
 
           <div class="toast" id="toast" aria-live="polite"></div>

@@ -83,6 +83,8 @@ export const DROP_POINTS = 25;
 /** Paid per bounce when a knocked-off bubble hits the floor. */
 export const BOUNCE_POINTS = 15;
 export const CLEAR_BONUS = 300;
+/** Paid for every shot left under `par` when the stage is cleared. */
+export const SHOT_BONUS = 25;
 export const MAX_MULTIPLIER = 4;
 
 export function comboMultiplier(combo: number): number {
@@ -98,6 +100,29 @@ export const CHARGE_PER_POP = 9;
 export const CHARGE_PER_COMBO = 6;
 export const CHARGE_PER_DROP = 5;
 export const CHARGE_PER_BOMB = 7;
+
+/* ---------------------------------------------------------------- waves */
+
+/**
+ * How many rows the stack may stand before the ceiling stops feeding.
+ *
+ * The feed only ever happens while the board is at most this tall, and a feed
+ * adds exactly one row, so the stack can never be pushed across the danger line
+ * by the ceiling itself: on the tightest field the line sits about three rows
+ * below (see `hold_rows` in game.ts).
+ */
+export const WAVE_HOLD_ROWS = 9;
+
+/** Bubbles the player must clear before the ceiling slides another row in. */
+export const FEED_EVERY = 6;
+
+/* --------------------------------------------------------------- rewards */
+
+/** Coins the shop charges for a bubble. */
+export const BOMB_PRICE = 120;
+export const RAINBOW_PRICE = 300;
+/** Stamps that hand out a free rainbow bubble. */
+export const STAMP_GOAL = 5;
 
 /* ---------------------------------------------------------------- layout */
 
@@ -116,3 +141,4 @@ export const MIN_VIEW_HEIGHT = 1190;
 export const DEADLINE_GAP = 74;
 
 export const SHOT_SPEED = 2700;
+

@@ -98,6 +98,207 @@ body.menu-open .hud {
   padding: 5px 10px 6px;
 }
 
+/* The whole HUD is exactly two lines: where I am / what I own, then the goal. */
+.hud-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px 4px;
+  min-width: 0;
+}
+
+.hud-top {
+  gap: 6px;
+}
+
+.stage-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  padding: 2px 8px 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 226, 180, 0.18);
+}
+
+.stage-pill b {
+  font-size: 14px;
+  line-height: 1;
+  color: var(--gold-1);
+}
+
+.stage-pill i {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 700;
+  color: rgba(214, 202, 245, 0.65);
+}
+
+.stage-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  color: #ded6f5;
+}
+
+.wallet {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.coin-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px 3px;
+  border-radius: 999px;
+  background: rgba(255, 214, 120, 0.13);
+  border: 1px solid rgba(255, 214, 120, 0.3);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.coin-chip b {
+  font-size: 12px;
+  letter-spacing: 0.3px;
+  color: #ffe9b0;
+}
+
+.coin-chip.big b {
+  font-size: 15px;
+}
+
+/* A charged bubble in the bag: tap to load it on the muzzle. */
+.item-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 226, 180, 0.2);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.item-chip b {
+  font-size: 11px;
+  color: #ffeecb;
+}
+
+/* The same bubbles as real buttons, down by the launcher where the thumb is. */
+.field-tools {
+  position: absolute;
+  left: 8px;
+  bottom: 112px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tool-btn {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  border: 1px solid rgba(255, 226, 180, 0.3);
+  background: rgba(18, 10, 38, 0.72);
+  backdrop-filter: blur(2px);
+  font-size: 21px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.12s ease, opacity 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tool-btn b {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: #ffd479;
+  color: #2a1400;
+  font: 800 10px/17px var(--font);
+  text-align: center;
+}
+
+.tool-btn:active {
+  transform: scale(0.92);
+}
+
+.tool-btn:disabled {
+  opacity: 0.34;
+}
+
+.tool-btn.loaded {
+  box-shadow: 0 0 0 2px rgba(150, 238, 255, 0.6);
+}
+
+.item-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 40px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 226, 180, 0.28);
+  background: rgba(255, 255, 255, 0.07);
+  font: 700 12px/1 var(--font);
+  color: #ffeecb;
+  cursor: pointer;
+  transition: transform 0.12s ease, opacity 0.15s ease, box-shadow 0.15s ease;
+}
+
+.item-btn span {
+  font-size: 13px;
+}
+
+.item-btn:active {
+  transform: scale(0.93);
+}
+
+.item-btn.empty,
+.item-btn:disabled {
+  opacity: 0.3;
+}
+
+.item-btn.loaded {
+  box-shadow: 0 0 0 2px rgba(150, 238, 255, 0.55);
+}
+
+.hud-mission {
+  padding-top: 0;
+  gap: 6px;
+}
+
+.hud-score {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: rgba(255, 233, 176, 0.8);
+  font-variant-numeric: tabular-nums;
+}
+
+.mission-track {
+  flex: 1 1 auto;
+  min-width: 40px;
+}
 .hud-stat {
   display: flex;
   flex-direction: column;
@@ -328,7 +529,7 @@ canvas {
 }
 
 .mission-label {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -342,27 +543,166 @@ canvas {
 .mission-count {
   flex: 0 0 auto;
   font-size: 11px;
+  letter-spacing: 0.3px;
+  color: var(--gold-1);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The 0.7s beat on a clear: the board freezes and this says why it ended. */
+.mission-banner {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  z-index: 6;
+  transform: translate(-50%, -14px) scale(0.86);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 14px 26px;
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(52, 34, 96, 0.96), rgba(18, 10, 38, 0.96));
+  border: 1px solid rgba(255, 226, 180, 0.42);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+  transition: opacity 0.18s ease, transform 0.26s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+
+.mission-banner.show {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+.mb-title {
+  font-size: 16px;
+  font-weight: 800;
   letter-spacing: 0.4px;
+  color: #b6ffd8;
+  text-shadow: 0 2px 14px rgba(120, 255, 200, 0.35);
+}
+
+.mb-body {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
   color: var(--gold-1);
 }
 
-.mission-stars {
+/* Why the stage ended, said before anything else on the clear panel. */
+.reason-box {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 13px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(122, 255, 206, 0.16), rgba(70, 190, 150, 0.08));
+  border: 1px solid rgba(150, 255, 205, 0.34);
+}
+
+.reason-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+}
+
+.reason-line span {
   flex: 0 0 auto;
-  font-size: 11px;
-  letter-spacing: 1px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  color: rgba(180, 255, 220, 0.75);
+}
+
+.reason-line b {
+  flex: 1 1 auto;
+  font-size: 13px;
+  line-height: 1.3;
+  letter-spacing: 0.2px;
+  color: #eafff6;
+  text-align: right;
+}
+
+.reward-line {
+  margin: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 9px 10px;
+  border-radius: 14px;
+  text-align: center;
+  background: rgba(255, 210, 120, 0.12);
+  border: 1px solid rgba(255, 214, 120, 0.28);
+}
+
+.reward-line .rl-label {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 1.1px;
+  color: rgba(255, 214, 120, 0.85);
+}
+
+.reward-line .rl-items {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 9px;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.1px;
+  line-height: 1.45;
+  color: #ffe9b0;
+}
+
+.reward-line .rl-item {
+  white-space: nowrap;
+}
+
+.wallet-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 226, 180, 0.26);
+  background: rgba(255, 255, 255, 0.06);
+  font: 700 12px/1 var(--font);
+  color: #ffeecb;
+  cursor: pointer;
+}
+
+.shop-btn i {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 800;
   color: #ffcf5c;
 }
 
-.mission-track {
-  height: 5px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.09);
-  overflow: hidden;
+.shop-btn:disabled {
+  opacity: 0.34;
+}
+
+.shop-hint {
+  margin: -2px 0 0;
+  font-size: 10px;
+  letter-spacing: 0.3px;
+  color: rgba(182, 174, 210, 0.7);
 }
 
 .mission-track i {
   display: block;
-  height: 100%;
+  height: 5px;
   width: 0%;
   border-radius: 999px;
   background: linear-gradient(90deg, #ffd479, #ff8cc8 62%, #b598ff);
@@ -872,7 +1212,7 @@ canvas {
   left: 50%;
   bottom: 26%;
   transform: translate(-50%, 12px);
-  z-index: 6;
+  z-index: 4;
   padding: 9px 16px;
   border-radius: 999px;
   background: rgba(12, 6, 26, 0.86);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BubbleShooter } from '../src/core/game';
 import type { GameEvent } from '../src/core/game';
-import { CLEAR_BONUS, DROP_POINTS, POP_BASE } from '../src/core/config';
+import { CLEAR_BONUS, DROP_POINTS, POP_BASE, SHOT_BONUS } from '../src/core/config';
 import { createRng } from '../src/core/rng';
 import { colsInRow } from '../src/core/hex';
 import { stageSpec } from '../src/core/stages';
@@ -119,7 +119,7 @@ describe('bubble shooter', () => {
     expect(types(game.takeEvents())).toContain('miss');
   });
 
-  it('clears the stage and pays a bonus when the board empties', () => {
+  it('clears the stage and pays the bonus plus the shot bonus when the board empties', () => {
     const game = newGame();
     game.loadBoard([
       { row: 2, col: 3, color: 'red' },
@@ -129,8 +129,15 @@ describe('bubble shooter', () => {
     fly(game);
     expect(game.count).toBe(0);
     expect(game.phase).toBe('cleared');
-    expect(game.score).toBe(POP_BASE * 3 + CLEAR_BONUS);
-    expect(game.takeEvents().find((e) => e.type === 'clear')).toMatchObject({ level: 1, bonus: CLEAR_BONUS });
+    // A board without a mission is measured against the default par of six, so
+    // the five unused shots come back as the shot bonus.
+    expect(game.shotBonus).toBe(5 * SHOT_BONUS);
+    expect(game.score).toBe(POP_BASE * 3 + CLEAR_BONUS + 5 * SHOT_BONUS);
+    expect(game.takeEvents().find((e) => e.type === 'clear')).toMatchObject({
+      level: 1,
+      bonus: CLEAR_BONUS,
+      shotBonus: 5 * SHOT_BONUS,
+    });
   });
 
   it('swaps the loaded bubble with the next one', () => {
@@ -177,18 +184,17 @@ describe('bubble shooter', () => {
     expect(game.pressure()).toBe(0);
   });
 
-  it('grows the board along the road while the ceiling keeps its pace', () => {
+  it('grows the board and the wave supply along the road', () => {
     const game = newGame();
     game.startLevel(1);
     const first = game.count;
-    const firstDrop = game.cfg.dropEvery;
+    const firstWaves = game.waveTotal;
     game.startLevel(19);
-    expect(game.count).toBeGreaterThan(first * 2);
+    expect(game.count).toBeGreaterThan(first);
     expect(game.cfg.colors.length).toBeGreaterThanOrEqual(5);
-    // A deeper board gets a longer rope between ceiling rows: the last boards
-    // already start two rows above the danger line, so the pressure per row is
-    // gentler than on the four-row opener.
-    expect(game.cfg.dropEvery).toBeGreaterThanOrEqual(firstDrop);
+    // The last boards carry more waves, which is what keeps a late stage as
+    // long as an early one even though the palette is wider.
+    expect(game.waveTotal).toBeGreaterThan(firstWaves);
     game.startLevel(20);
     expect(game.isFinal).toBe(true);
   });

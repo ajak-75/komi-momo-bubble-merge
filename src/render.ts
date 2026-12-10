@@ -374,7 +374,7 @@ export class Renderer {
       }
     }
     this.particles = this.particles.filter((p) => p.life > 0);
-    if (this.particles.length > 900) this.particles = this.particles.slice(-900);
+    if (this.particles.length > 320) this.particles = this.particles.slice(-320);
     for (const p of this.popups) {
       p.life -= step;
       p.y -= 62 * step;
