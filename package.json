@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "KOMI & MOMO BUBBLE MERGE — a cozy merge puzzle by Ajak Studio",
+  "description": "KOMI & MOMO BUBBLE SHOOTER — a classic bubble shooter by Ajak Studio",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

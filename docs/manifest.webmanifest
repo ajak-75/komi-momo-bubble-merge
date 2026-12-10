@@ -1,18 +1,36 @@
 {
-  "name": "KOMI & MOMO BUBBLE MERGE",
+  "name": "KOMI & MOMO BUBBLE SHOOTER",
   "short_name": "KOMI & MOMO",
-  "description": "발바닥은 모모, 꽃은 코미. 두 왕가의 버블을 합쳐 레전더리를 만드는 캐주얼 합치기 퍼즐.",
-  "lang": "en",
+  "description": "코미와 모모를 대포로 쏴 같은 버블 3개를 터뜨리는 클래식 버블 슈터. 20 스테이지, 코인·폭탄·무지개 보상.",
+  "lang": "ko",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#101226",
   "theme_color": "#101226",
-  "categories": ["games", "entertainment"],
+  "categories": [
+    "games",
+    "entertainment"
+  ],
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }
