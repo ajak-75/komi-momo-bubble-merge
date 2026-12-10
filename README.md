@@ -13,7 +13,7 @@
 | 지적 | v3에서 |
 | --- | --- |
 | "라운드마다 시간이 너무 짧아서 10배는 되야 할 듯" | **천장 웨이브**: 판이 비면 천장이 한 줄씩 새 버블을 내려 줍니다. 한 판이 **35~80발, 2~4분** (자동 플레이어 기준 43~78발). |
-| "어떻게 깼는지 이유도 모르겠다" | 미션 달성 순간 **보드를 0.7초 멈추고** `🎉 미션 달성! 리본 버블 55/55 완료` 배너 → 클리어 패널 **최상단 이유 박스**(`달성 조건: 리본 버블 55개 모두 없애기 ✓` · `남은 샷 보너스: +1,275`). |
+| "어떻게 깼는지 이유도 모르겠다" | 미션 달성 순간 **보드를 2초 멈추고** `🎉 미션 달성! 리본 버블 55/55 완료` 배너 → 클리어 패널 **최상단 이유 박스**(`달성 조건: 리본 버블 55개 모두 없애기 ✓` · `남은 샷 보너스: +1,275`). |
 | "보상도 없다" | 클리어마다 **골드 코인 100~300 + 폭탄 +1 (★★★·스탬프 5개마다 무지개 +1) + 스탬프 +1** 이 `localStorage`에 쌓이고, 발사대 옆 **💣 / 🌈 버튼**으로 직접 꺼내 씁니다. 메뉴 상점에서 코인으로도 삼니다. |
 | "그냥 정신만 없다" | HUD를 **딱 두 줄**(스테이지·코인·아이템 / 미션 목표 게이지·점수)로 정리하고, 콤보 텍스트·팝 점수·화면 흔들림·파티클을 절제했습니다(파티클 상한 900→320, 팝 점수 표시는 5개 이상일 때만). |
 
@@ -77,7 +77,7 @@
 
 ## 클리어 연출
 
-1. 마지막 팡 → **보드는 그 자리에서 0.7초 멈춤**(파티클만 살아 있음).
+1. 마지막 팡 → **보드는 그 자리에서 2초 멈춤**(파티클만 살아 있음).
 2. 화면 가운데에 `🎉 미션 달성! · 보물 4/4 완료` 배너.
 3. 그다음 클리어 패널: **이유 박스**(달성 조건 / 남은 샷 보너스) → 제목 → ★ 쾅! 쾅! 쾅! → 점수·클리어 보너스·별 → **획득 보상**(코인·폭탄·무지개·스탬프) → 다음 판 게이지 → 다음 스테이지.
 
@@ -140,7 +140,7 @@ src/core/      DOM 없는 순수 시뮬레이션 (테스트 대상)
 src/render.ts  Canvas 렌더러 (버블·조준 점선·반사 표식·폭발 반경 예고·충전 링·특수 버블 아트·코미&모모 리액션)
 src/audio.ts   Web Audio 합성 효과음 + BGM (별 스탬프음·바닥 튐·웨이브·그랜드 팡파레 포함)
 src/i18n.ts    EN / KO 문자열 + 미션 문장 조립
-src/app.ts     화면 전환·입력·2줄 HUD·아이템/상점·클리어 0.7초 연출·별 스탬프·저장·이벤트 연결
+src/app.ts     화면 전환·입력·2줄 HUD·아이템/상점·클리어 2초 연출·별 스탬프·저장·이벤트 연결
 tests/         vitest 자동 테스트 89건 (밸런스 봇 포함)
 scripts/       에셋 파이프라인(build_bubbles.py) · 샌드박스 검증 캡처(verify_v3.py) · DNS 패치
 ```
@@ -162,7 +162,7 @@ only ever happens while three rows of air are left above the danger line, and on
 something, so the ceiling can never bury you by itself.
 
 Every stage has one concrete mission — clear a colour, pop N bubbles, or free the treasures — and no score
-gate. When the mission lands the board holds still for 0.7s and a `MISSION CLEAR!` banner says exactly what
+gate. When the mission lands the board holds still for 2s and a `MISSION CLEAR!` banner says exactly what
 finished it; the clear panel repeats it at the top (`CLEARED BY: all 50 Ribbon bubbles cleared ✓`,
 `SHOT BONUS: +1,275`) and hands over the reward: **100–300 coins, a bomb bubble, a stamp, and a rainbow on a
 perfect clear**. Coins, bombs and rainbows are kept in `localStorage`, spent from the two buttons beside the

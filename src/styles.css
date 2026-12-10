@@ -548,7 +548,7 @@ canvas {
   font-variant-numeric: tabular-nums;
 }
 
-/* The 0.7s beat on a clear: the board freezes and this says why it ended. */
+/* The 2s beat on a clear: the board freezes and this says why it ended. */
 .mission-banner {
   position: absolute;
   left: 50%;
