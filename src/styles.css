@@ -718,6 +718,8 @@ canvas {
 .menu-screen {
   gap: 12px;
   justify-content: flex-start;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   background: radial-gradient(circle at 50% 24%, rgba(58, 34, 104, 0.985), rgba(9, 5, 20, 0.99) 62%);
 }
 
@@ -1258,4 +1260,8 @@ canvas {
 
 [hidden] {
   display: none !important;
+}
+
+.menu-screen > * {
+  flex: none;
 }

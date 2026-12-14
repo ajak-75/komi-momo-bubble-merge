@@ -685,9 +685,9 @@ export async function bootstrap(): Promise<void> {
   $('btnContinue').addEventListener('click', () => startGame(save.level));
   $('btnPause').addEventListener('click', () => showPause());
   $('btnResume').addEventListener('click', () => resume());
-  $('btnPauseRestart').addEventListener('click', () => startGame(1));
+  $('btnPauseRestart').addEventListener('click', () => startGame(game.level));
   $('btnPauseMenu').addEventListener('click', () => showMenu());
-  $('btnRestart').addEventListener('click', () => startGame(1));
+  $('btnRestart').addEventListener('click', () => startGame(game.level));
   $('btnOverMenu').addEventListener('click', () => showMenu());
   $('btnBomb').addEventListener('click', () => useItem('bomb'));
   $('btnRainbow').addEventListener('click', () => useItem('rainbow'));
