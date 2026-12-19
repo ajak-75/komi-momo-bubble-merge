@@ -12,6 +12,8 @@ import { fitView } from './core/view';
 import type { BubbleShooter } from './core/game';
 import type { ColorId, Lang, Point, SpecialKind } from './core/types';
 import { t } from './i18n';
+import { LUXE } from './luxe';
+import { drawBombOrb, drawRainbowOrb } from './specialArt';
 import { CanvasUi, HUD_H, clamp01, easeInOutCubic, easeOutBack, easeOutCubic, type UiState } from './ui';
 
 interface Particle {
@@ -66,7 +68,8 @@ export class Renderer {
   private popups: Popup[] = [];
   private banners: Banner[] = [];
   private shakeAmt = 0;
-  private stars: Array<{ x: number; y: number; r: number; phase: number }> = [];
+  private motes: Array<{ x: number; y: number; r: number; phase: number; speed: number; drift: number; alpha: number }> = [];
+  private moteSprite: HTMLCanvasElement | null = null;
   private time = 0;
   private flash = 0;
   private swapPulse = 0;
@@ -102,7 +105,8 @@ export class Renderer {
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('canvas 2d context unavailable');
     this.ctx = ctx;
-    this.makeStars();
+    this.makeMotes();
+    this.makeMoteSprite();
   }
 
   get worldHeight(): number {
@@ -335,7 +339,7 @@ export class Renderer {
     ];
     let pick: [number, string, number] = table[0];
     for (const row of table) if (combo >= row[0]) pick = row;
-    const color = combo >= 6 ? '#ffd479' : combo >= 4 ? '#ff9fd6' : combo >= 3 ? '#ffe08a' : '#b6ffd8';
+    const color = combo >= 6 ? '#F3D58E' : combo >= 4 ? '#F2C3A2' : combo >= 3 ? '#FBF0D2' : '#F3D58E';
     this.banners = [{ text: pick[1], color, size: pick[2], life: 0.95, max: 0.95 }];
     this.shake(Math.min(7, 2 + combo * 1.2));
     return true;
@@ -418,20 +422,46 @@ export class Renderer {
     this.swapPulse = 1;
   }
 
-  private makeStars(): void {
+  /** Delicate champagne-gold dust motes drifting through the velvet air. */
+  private makeMotes(): void {
     const rng = (() => {
-      let s = 20261120;
+      let s = 20261219;
       return () => {
         s = (s * 1103515245 + 12345) & 0x7fffffff;
         return s / 0x7fffffff;
       };
     })();
-    this.stars = Array.from({ length: 44 }, () => ({
+    this.motes = Array.from({ length: 30 }, () => ({
       x: rng() * BOARD_WIDTH,
       y: rng(),
-      r: 0.8 + rng() * 1.8,
+      r: 1.8 + rng() * rng() * 8,
       phase: rng() * Math.PI * 2,
+      speed: 0.008 + rng() * 0.022,
+      drift: 6 + rng() * 16,
+      alpha: 0.07 + rng() * 0.16,
     }));
+  }
+
+  /** A pre-rendered soft gold bokeh dot so 30 motes cost almost nothing per frame. */
+  private makeMoteSprite(): void {
+    try {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g2 = c.getContext('2d');
+      if (!g2) return;
+      const g = g2.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, 'rgba(251, 240, 210, 1)');
+      g.addColorStop(0.2, 'rgba(243, 213, 142, 0.72)');
+      g.addColorStop(0.55, 'rgba(230, 197, 126, 0.2)');
+      g.addColorStop(1, 'rgba(230, 197, 126, 0)');
+      g2.fillStyle = g;
+      g2.beginPath();
+      g2.arc(32, 32, 32, 0, Math.PI * 2);
+      g2.fill();
+      this.moteSprite = c;
+    } catch {
+      this.moteSprite = null;
+    }
   }
 
   private drawSprite(id: ColorId, x: number, y: number, size = BUBBLE_DIAMETER, alpha = 1, rot = 0): void {
@@ -459,77 +489,15 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  /** The two charged bubbles are the game's heroes: Golfer Momo (bomb) and the Royal Couple (rainbow). */
+  /**
+   * The two charged bubbles: the classic clean Bomb orb (dark iron sphere with
+   * a glowing champagne-gold fuse) and the glossy prismatic Rainbow orb. No
+   * characters here — the mascots stay in the Character Collection ladder.
+   */
   private drawSpecial(kind: SpecialKind, x: number, y: number, size = BUBBLE_DIAMETER, alpha = 1): void {
-    const ctx = this.ctx;
     const r = size / 2;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    if (kind === 'bomb') {
-      // glowing golden / orange burst rim behind Golfer Momo
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const rim = ctx.createRadialGradient(x, y, r * 0.5, x, y, r * 1.2);
-      rim.addColorStop(0, 'rgba(255,150,70,0)');
-      rim.addColorStop(0.72, 'rgba(255,150,70,0.42)');
-      rim.addColorStop(1, 'rgba(255,110,40,0)');
-      ctx.fillStyle = rim;
-      ctx.beginPath();
-      ctx.arc(x, y, r * 1.22, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-      this.drawCharSprite('momoGolfer', x, y, size);
-      // hot rim + spark
-      const pulse = 0.6 + 0.4 * Math.abs(Math.sin(this.time * 7));
-      ctx.strokeStyle = `rgba(255,176,92,${0.85 * pulse})`;
-      ctx.lineWidth = Math.max(2.5, r * 0.09);
-      ctx.beginPath();
-      ctx.arc(x, y, r * 0.97, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = `rgba(255,214,120,${0.95 * pulse})`;
-      starPath(ctx, x + r * 0.62, y - r * 0.86, r * 0.34, 5);
-      ctx.fill();
-      ctx.fillStyle = `rgba(255,244,214,${0.9 * pulse})`;
-      starPath(ctx, x + r * 0.62, y - r * 0.86, r * 0.16, 5);
-      ctx.fill();
-    } else {
-      // sparkling rainbow halo behind the Royal Couple Komi & Momo
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const halo = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 1.26);
-      halo.addColorStop(0, 'rgba(255,220,255,0)');
-      halo.addColorStop(0.75, 'rgba(190,160,255,0.36)');
-      halo.addColorStop(1, 'rgba(120,200,255,0)');
-      ctx.fillStyle = halo;
-      ctx.beginPath();
-      ctx.arc(x, y, r * 1.26, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-      ctx.save();
-      ctx.lineWidth = Math.max(3, r * 0.12);
-      ctx.lineCap = 'round';
-      const tints = ['#ff8cc8', '#ffd479', '#9bf0a0', '#7ad8ff', '#b598ff', '#ff9f7a'];
-      for (let i = 0; i < tints.length; i++) {
-        const a0 = this.time * 1.8 + (i / tints.length) * Math.PI * 2;
-        ctx.strokeStyle = tints[i];
-        ctx.globalAlpha = alpha * 0.92;
-        ctx.beginPath();
-        ctx.arc(x, y, r * 0.99, a0, a0 + (Math.PI * 2) / tints.length - 0.3);
-        ctx.stroke();
-      }
-      // twinkles
-      for (let i = 0; i < 4; i++) {
-        const a = this.time * 0.9 + i * 1.7;
-        const tw = 0.4 + 0.6 * Math.abs(Math.sin(this.time * 5 + i * 2));
-        ctx.globalAlpha = alpha * tw;
-        ctx.fillStyle = '#ffffff';
-        starPath(ctx, x + Math.cos(a) * r * 1.12, y + Math.sin(a) * r * 1.12, r * 0.16, 4);
-        ctx.fill();
-      }
-      ctx.restore();
-      this.drawCharSprite('royal', x, y, size);
-    }
-    ctx.restore();
+    if (kind === 'bomb') drawBombOrb(this.ctx, x, y, r, this.time, alpha);
+    else drawRainbowOrb(this.ctx, x, y, r, this.time, alpha);
   }
 
   private drawCharSprite(id: CharId, x: number, y: number, size: number, alpha = 1, rot = 0): void {
@@ -605,6 +573,15 @@ export class Renderer {
 
     this.drawBackground();
 
+    // The menu is a boutique screen of its own: the velvet midnight backdrop
+    // and its drifting gold motes shine straight through, with no board behind
+    // it to clutter the medallions and the PLAY button.
+    if (ui && ui.screen === 'menu') {
+      this.drawVignette();
+      this.ui.draw(ctx, ui, dt, this.worldH);
+      return;
+    }
+
     const shakeX = (Math.random() - 0.5) * this.shakeAmt;
     const shakeY = (Math.random() - 0.5) * this.shakeAmt;
 
@@ -627,7 +604,7 @@ export class Renderer {
     this.drawBanners();
 
     if (this.flash > 0) {
-      ctx.fillStyle = `rgba(255,240,210,${this.flash * 0.35})`;
+      ctx.fillStyle = `rgba(251, 240, 210,${this.flash * 0.35})`;
       ctx.fillRect(this.viewLeft - 40, -40, this.viewWidth + 80, this.worldH + 80);
     }
     ctx.restore();
@@ -646,28 +623,68 @@ export class Renderer {
     const cy = this.hud + (this.worldH - this.hud) * 0.46;
     const outer = Math.max(this.viewWidth, this.worldH) * 0.74;
     const g = ctx.createRadialGradient(cx, cy, outer * 0.52, cx, cy, outer * 1.12);
-    g.addColorStop(0, 'rgba(4,2,12,0)');
-    g.addColorStop(0.62, 'rgba(4,2,12,0.16)');
-    g.addColorStop(1, 'rgba(4,2,12,0.62)');
+    g.addColorStop(0, 'rgba(4, 2, 12, 0)');
+    g.addColorStop(0.62, 'rgba(4, 2, 12, 0.18)');
+    g.addColorStop(1, 'rgba(4, 2, 10, 0.66)');
     ctx.fillStyle = g;
     ctx.fillRect(this.viewLeft - 10, -10, this.viewWidth + 20, this.worldH + 20);
     // faint top shade right under the HUD rail so the board reads as recessed
-    const topShade = ctx.createLinearGradient(0, this.hud, 0, this.hud + 70);
-    topShade.addColorStop(0, 'rgba(4,2,12,0.34)');
-    topShade.addColorStop(1, 'rgba(4,2,12,0)');
+    const topShade = ctx.createLinearGradient(0, this.hud, 0, this.hud + 64);
+    topShade.addColorStop(0, 'rgba(4, 2, 12, 0.38)');
+    topShade.addColorStop(1, 'rgba(4, 2, 12, 0)');
     ctx.fillStyle = topShade;
-    ctx.fillRect(this.viewLeft - 10, this.hud, this.viewWidth + 20, 70);
-    // faint rim light along the side walls
-    const rimL = ctx.createLinearGradient(this.viewLeft, 0, this.viewLeft + 26, 0);
-    rimL.addColorStop(0, 'rgba(180,150,255,0.10)');
-    rimL.addColorStop(1, 'rgba(180,150,255,0)');
+    ctx.fillRect(this.viewLeft - 10, this.hud, this.viewWidth + 20, 64);
+    // champagne rim light along the side walls
+    const rimL = ctx.createLinearGradient(this.viewLeft, 0, this.viewLeft + 28, 0);
+    rimL.addColorStop(0, 'rgba(230, 197, 126, 0.12)');
+    rimL.addColorStop(1, 'rgba(230, 197, 126, 0)');
     ctx.fillStyle = rimL;
-    ctx.fillRect(this.viewLeft, this.hud, 26, this.worldH - this.hud);
-    const rimR = ctx.createLinearGradient(this.viewLeft + this.viewWidth, 0, this.viewLeft + this.viewWidth - 26, 0);
-    rimR.addColorStop(0, 'rgba(180,150,255,0.10)');
-    rimR.addColorStop(1, 'rgba(180,150,255,0)');
+    ctx.fillRect(this.viewLeft, this.hud, 28, this.worldH - this.hud);
+    const rimR = ctx.createLinearGradient(this.viewLeft + this.viewWidth, 0, this.viewLeft + this.viewWidth - 28, 0);
+    rimR.addColorStop(0, 'rgba(230, 197, 126, 0.12)');
+    rimR.addColorStop(1, 'rgba(230, 197, 126, 0)');
     ctx.fillStyle = rimR;
-    ctx.fillRect(this.viewLeft + this.viewWidth - 26, this.hud, 26, this.worldH - this.hud);
+    ctx.fillRect(this.viewLeft + this.viewWidth - 28, this.hud, 28, this.worldH - this.hud);
+
+    // refined thin champagne-gold playfield rails: an engraved outer line and a
+    // fainter inner hairline, fading toward the floor
+    ctx.save();
+    const top = this.hud - 4;
+    const bottom = this.worldH;
+    const rail = ctx.createLinearGradient(0, top, 0, bottom);
+    rail.addColorStop(0, 'rgba(251, 240, 210, 0.55)');
+    rail.addColorStop(0.35, 'rgba(230, 197, 126, 0.30)');
+    rail.addColorStop(1, 'rgba(196, 155, 85, 0.15)');
+    const railInner = ctx.createLinearGradient(0, top, 0, bottom);
+    railInner.addColorStop(0, 'rgba(230, 197, 126, 0.24)');
+    railInner.addColorStop(1, 'rgba(230, 197, 126, 0.04)');
+    for (const side of [-1, 1]) {
+      const x = side < 0 ? 7 : BOARD_WIDTH - 7;
+      ctx.strokeStyle = rail;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x, top);
+      ctx.lineTo(x, bottom);
+      ctx.stroke();
+      ctx.strokeStyle = railInner;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x - side * 5, top);
+      ctx.lineTo(x - side * 5, bottom);
+      ctx.stroke();
+    }
+    // bottom hairline closing the frame
+    const floor = ctx.createLinearGradient(0, 0, BOARD_WIDTH, 0);
+    floor.addColorStop(0, 'rgba(230, 197, 126, 0.06)');
+    floor.addColorStop(0.5, 'rgba(230, 197, 126, 0.26)');
+    floor.addColorStop(1, 'rgba(230, 197, 126, 0.06)');
+    ctx.strokeStyle = floor;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(7, bottom - 6);
+    ctx.lineTo(BOARD_WIDTH - 7, bottom - 6);
+    ctx.stroke();
+    ctx.restore();
   }
 
   /** Left edge of the visible world (negative once the field is letterboxed). */
@@ -684,27 +701,49 @@ export class Renderer {
     const ctx = this.ctx;
     const left = this.viewLeft - 20;
     const width = this.viewWidth + 40;
-    const g = ctx.createLinearGradient(0, 0, 0, this.worldH);
-    g.addColorStop(0, '#1d1338');
-    g.addColorStop(0.55, '#140d29');
-    g.addColorStop(1, '#0a0718');
-    ctx.fillStyle = g;
-    ctx.fillRect(left, -60, width, this.worldH + 120);
+    const H = this.worldH;
+    const cx = BOARD_WIDTH / 2;
+    const cy = H * 0.36;
 
-    const glow = ctx.createRadialGradient(BOARD_WIDTH / 2, this.worldH * 0.32, 40, BOARD_WIDTH / 2, this.worldH * 0.32, this.worldH * 0.62);
-    glow.addColorStop(0, 'rgba(120,80,255,0.16)');
-    glow.addColorStop(0.6, 'rgba(80,40,160,0.06)');
-    glow.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(left, 0, width, this.worldH);
+    // Deep velvety midnight-purple: a warm indigo-plum aura that falls off
+    // into #080412 at the edges.
+    ctx.fillStyle = LUXE.bgEdge;
+    ctx.fillRect(left, -60, width, H + 120);
+    const aura = ctx.createRadialGradient(cx, cy, 30, cx, cy, Math.max(this.viewWidth, H) * 0.86);
+    aura.addColorStop(0, '#2C1B55');
+    aura.addColorStop(0.16, LUXE.bgAura);
+    aura.addColorStop(0.5, LUXE.bgMid);
+    aura.addColorStop(1, LUXE.bgEdge);
+    ctx.fillStyle = aura;
+    ctx.fillRect(left, -60, width, H + 120);
 
-    for (const s of this.stars) {
-      const tw = 0.35 + 0.65 * Math.abs(Math.sin(this.time * 0.9 + s.phase));
-      ctx.globalAlpha = 0.5 * tw;
-      ctx.fillStyle = '#ffeccd';
-      ctx.beginPath();
-      ctx.arc(s.x, 120 + s.y * (this.worldH - 260), s.r, 0, Math.PI * 2);
-      ctx.fill();
+    // A quiet champagne breath low behind the turret, so the table feels lit
+    // rather than flat.
+    const low = ctx.createRadialGradient(cx, H * 0.84, 10, cx, H * 0.84, H * 0.44);
+    low.addColorStop(0, 'rgba(214, 174, 95, 0.075)');
+    low.addColorStop(0.5, 'rgba(96, 54, 168, 0.07)');
+    low.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = low;
+    ctx.fillRect(left, H * 0.3, width, H * 0.7);
+
+    // Drifting champagne-gold bokeh dust motes — very light, never noisy.
+    for (const m of this.motes) {
+      const travel = ((((m.y - this.time * m.speed) % 1.08) + 1.08) % 1.08) - 0.04;
+      const y = H * travel;
+      const x = m.x + Math.sin(this.time * 0.32 + m.phase) * m.drift;
+      const tw = 0.55 + 0.45 * Math.sin(this.time * 0.7 + m.phase);
+      const a = m.alpha * (0.55 + 0.45 * tw);
+      const d = m.r * 2.4;
+      if (this.moteSprite) {
+        ctx.globalAlpha = a;
+        ctx.drawImage(this.moteSprite, x - d / 2, y - d / 2, d, d);
+      } else {
+        ctx.globalAlpha = a;
+        ctx.fillStyle = LUXE.goldLight;
+        ctx.beginPath();
+        ctx.arc(x, y, m.r * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.globalAlpha = 1;
   }
@@ -712,24 +751,41 @@ export class Renderer {
   private drawCeiling(): void {
     const ctx = this.ctx;
     ctx.save();
-    const grad = ctx.createLinearGradient(0, -6, 0, 34);
-    grad.addColorStop(0, 'rgba(255,236,200,0.30)');
-    grad.addColorStop(0.45, 'rgba(190,150,255,0.16)');
-    grad.addColorStop(1, 'rgba(90,60,160,0.05)');
+    const grad = ctx.createLinearGradient(0, -6, 0, 40);
+    grad.addColorStop(0, 'rgba(26, 16, 54, 0.98)');
+    grad.addColorStop(0.55, 'rgba(18, 11, 40, 0.82)');
+    grad.addColorStop(1, 'rgba(12, 7, 26, 0)');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, -6, BOARD_WIDTH, 40);
-    ctx.strokeStyle = 'rgba(255,226,178,0.55)';
-    ctx.lineWidth = 3;
+    ctx.fillRect(0, -6, BOARD_WIDTH, 46);
+
+    // champagne-gold ceiling rail with a soft warm glow
+    ctx.save();
+    ctx.shadowColor = 'rgba(230, 197, 126, 0.45)';
+    ctx.shadowBlur = 10;
+    const rail = ctx.createLinearGradient(0, 0, BOARD_WIDTH, 0);
+    rail.addColorStop(0, 'rgba(196, 155, 85, 0.35)');
+    rail.addColorStop(0.5, '#E6C57E');
+    rail.addColorStop(1, 'rgba(196, 155, 85, 0.35)');
+    ctx.strokeStyle = rail;
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.moveTo(0, 34);
     ctx.lineTo(BOARD_WIDTH, 34);
     ctx.stroke();
-    // rivets on every column
+    ctx.restore();
+    ctx.fillStyle = 'rgba(251, 240, 210, 0.14)';
+    ctx.fillRect(0, 38, BOARD_WIDTH, 1);
+
+    // small gold rivets under the rail
     for (let col = 0; col < 8; col++) {
       const x = cellX(0, col);
+      ctx.fillStyle = 'rgba(230, 197, 126, 0.55)';
       ctx.beginPath();
-      ctx.fillStyle = 'rgba(255,235,200,0.5)';
-      ctx.arc(x, 20, 3.6, 0, Math.PI * 2);
+      ctx.arc(x, 22, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(251, 240, 210, 0.5)';
+      ctx.beginPath();
+      ctx.arc(x - 0.7, 21.2, 0.9, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -738,33 +794,61 @@ export class Renderer {
   private drawDeadline(game: BubbleShooter, pressure: number, lang: Lang): void {
     const ctx = this.ctx;
     const y = game.deadlineY;
-    const hot = pressure > 0.55;
-    const pulse = hot ? 0.45 + 0.4 * Math.abs(Math.sin(this.time * 4.2)) : 0.24;
+    // Rose-coral (#FF7B8E) only when the row is about to drop (<= 2 shots left).
+    const critical = game.cfg.dropEvery > 0 && game.shotsUntilRow <= 2;
+    const pulse = critical
+      ? 0.55 + 0.4 * Math.abs(Math.sin(this.time * 5.2))
+      : 0.4 + 0.12 * Math.abs(Math.sin(this.time * 1.6));
+    const line = critical ? '255, 123, 142' : '230, 197, 126';
     ctx.save();
-    if (hot) {
-      // pulsing danger glow under the line — the stack is hanging low
-      const glow = ctx.createLinearGradient(0, y - 46, 0, y + 16);
-      glow.addColorStop(0, 'rgba(255,70,110,0)');
-      glow.addColorStop(0.7, `rgba(255,70,110,${0.18 * pulse})`);
-      glow.addColorStop(1, 'rgba(255,70,110,0)');
+    if (critical || pressure > 0.68) {
+      // soft breathing glow under the filament when the stack hangs low
+      const glow = ctx.createLinearGradient(0, y - 44, 0, y + 20);
+      glow.addColorStop(0, `rgba(${line}, 0)`);
+      glow.addColorStop(0.7, `rgba(${line}, ${(critical ? 0.16 : 0.1) * pulse})`);
+      glow.addColorStop(1, `rgba(${line}, 0)`);
       ctx.fillStyle = glow;
-      ctx.fillRect(0, y - 46, BOARD_WIDTH, 62);
+      ctx.fillRect(0, y - 44, BOARD_WIDTH, 64);
     }
-    ctx.setLineDash([16, 14]);
-    ctx.lineDashOffset = -this.time * (hot ? 90 : 26);
-    ctx.lineWidth = hot ? 4 : 3;
-    ctx.strokeStyle = `rgba(255,96,130,${pulse})`;
+    // faint engraved hairline
+    ctx.strokeStyle = `rgba(${line}, ${critical ? 0.32 : 0.18})`;
+    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, y);
     ctx.lineTo(BOARD_WIDTH, y);
     ctx.stroke();
+    // the glowing filament: fine round beads sliding slowly along the line
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = `rgba(${line}, ${Math.min(1, pulse + (critical ? 0.2 : 0.1))})`;
+    ctx.shadowColor = `rgba(${line}, ${critical ? 0.85 : 0.55})`;
+    ctx.shadowBlur = critical ? 12 : 8;
+    ctx.lineWidth = critical ? 3.6 : 2.6;
+    ctx.setLineDash([0.1, 14]);
+    ctx.lineDashOffset = -this.time * (critical ? 42 : 16);
+    ctx.beginPath();
+    ctx.moveTo(6, y);
+    ctx.lineTo(BOARD_WIDTH - 6, y);
+    ctx.stroke();
+    ctx.restore();
+    // tiny diamond end caps
+    for (const x of [14, BOARD_WIDTH - 14]) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = `rgba(${line}, ${0.75 * pulse + 0.15})`;
+      ctx.fillRect(-2.6, -2.6, 5.2, 5.2);
+      ctx.restore();
+    }
     ctx.restore();
     if (pressure > 0.72) {
       ctx.save();
-      ctx.font = '700 24px "Trebuchet MS", system-ui, sans-serif';
-      ctx.fillStyle = `rgba(255,140,160,${0.5 + 0.4 * Math.abs(Math.sin(this.time * 5))})`;
+      ctx.font = '800 22px "Trebuchet MS", system-ui, sans-serif';
+      ctx.fillStyle = critical
+        ? `rgba(255, 160, 172, ${0.6 + 0.4 * Math.abs(Math.sin(this.time * 5))})`
+        : `rgba(243, 213, 142, ${0.6 + 0.25 * Math.abs(Math.sin(this.time * 2))})`;
       ctx.textAlign = 'right';
-      ctx.fillText(t(lang, 'danger'), BOARD_WIDTH - 18, y - 14);
+      ctx.fillText(t(lang, 'danger'), BOARD_WIDTH - 20, y - 16);
       ctx.restore();
     }
   }
@@ -776,7 +860,7 @@ export class Renderer {
     for (const bubble of game.bubbles()) {
       const x = cellX(bubble.row, bubble.col);
       const y = cellY(bubble.row, game.topRow, game.ceilingY);
-      ctx.fillStyle = 'rgba(10,6,24,0.55)';
+      ctx.fillStyle = 'rgba(8, 4, 20, 0.58)';
       ctx.beginPath();
       ctx.arc(x, y + 3, BUBBLE_RADIUS - 1, 0, Math.PI * 2);
       ctx.fill();
@@ -864,7 +948,7 @@ export class Renderer {
       ctx.save();
       ctx.setLineDash([8, 8]);
       ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.strokeStyle = 'rgba(251, 240, 210, 0.5)';
       ctx.beginPath();
       ctx.arc(cx, cy, BUBBLE_RADIUS - 4, 0, Math.PI * 2);
       ctx.stroke();
@@ -892,12 +976,12 @@ export class Renderer {
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.globalAlpha = 0.95;
-      ctx.strokeStyle = '#fff3d6';
-      ctx.lineWidth = 4.4;
+      ctx.strokeStyle = '#FBF0D2';
+      ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.arc(0, 0, 11, goingRight ? -1.0 : Math.PI - 1.0, goingRight ? 1.0 : Math.PI + 1.0);
       ctx.stroke();
-      ctx.fillStyle = 'rgba(255,243,214,0.9)';
+      ctx.fillStyle = 'rgba(251, 240, 210, 0.9)';
       ctx.beginPath();
       ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
       ctx.fill();
@@ -953,47 +1037,174 @@ export class Renderer {
     const ctx = this.ctx;
     const px = game.launcherX;
     const py = game.launcherY;
+    const R = BUBBLE_RADIUS;
+    const baseY = game.height - 72;
+    const angle = game.angle;
 
-    // pedestal
+    /* ---- the launch dock: midnight-velvet plinth with a brushed-gold plate ---- */
     ctx.save();
-    const baseY = game.height - 54;
-    const grad = ctx.createLinearGradient(px - 110, baseY, px + 110, baseY + 60);
-    grad.addColorStop(0, 'rgba(70,40,120,0.85)');
-    grad.addColorStop(0.5, 'rgba(120,80,190,0.95)');
-    grad.addColorStop(1, 'rgba(60,32,104,0.85)');
-    ctx.fillStyle = grad;
-    roundRect(ctx, px - 104, baseY, 208, 62, 24);
+    // soft grounded shadow
+    const shadow = ctx.createRadialGradient(px, baseY + 58, 8, px, baseY + 58, 170);
+    shadow.addColorStop(0, 'rgba(0, 0, 0, 0.6)');
+    shadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = shadow;
+    ctx.beginPath();
+    ctx.ellipse(px, baseY + 58, 170, 24, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,214,150,0.35)';
-    ctx.lineWidth = 2;
-    roundRect(ctx, px - 104, baseY, 208, 62, 24);
+
+    const pw = 236;
+    const ph = 70;
+    // plinth body
+    const plinth = ctx.createLinearGradient(0, baseY, 0, baseY + ph);
+    plinth.addColorStop(0, '#30205E');
+    plinth.addColorStop(0.45, '#1C123C');
+    plinth.addColorStop(1, '#0F0922');
+    roundRect(ctx, px - pw / 2, baseY, pw, ph, 30);
+    ctx.fillStyle = plinth;
+    ctx.fill();
+    // champagne-gold rim
+    const rim = ctx.createLinearGradient(0, baseY, 0, baseY + ph);
+    rim.addColorStop(0, 'rgba(251, 240, 210, 0.72)');
+    rim.addColorStop(0.5, 'rgba(230, 197, 126, 0.46)');
+    rim.addColorStop(1, 'rgba(138, 101, 38, 0.42)');
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = rim;
+    roundRect(ctx, px - pw / 2 + 0.75, baseY + 0.75, pw - 1.5, ph - 1.5, 29);
+    ctx.stroke();
+    // engraved inner inlay
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(251, 240, 210, 0.10)';
+    roundRect(ctx, px - pw / 2 + 6, baseY + 6, pw - 12, ph - 12, 24);
     ctx.stroke();
 
+    // brushed-gold dock plate (elliptical brass band) sitting on the plinth
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(px, baseY + 13, pw / 2 - 22, 15, 0, 0, Math.PI * 2);
+    const brass = ctx.createLinearGradient(px - 96, 0, px + 96, 0);
+    brass.addColorStop(0, '#7A5820');
+    brass.addColorStop(0.22, '#C49B55');
+    brass.addColorStop(0.48, '#FBF0D2');
+    brass.addColorStop(0.62, '#F3D58E');
+    brass.addColorStop(0.84, '#B4883F');
+    brass.addColorStop(1, '#6E4E1A');
+    ctx.fillStyle = brass;
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(31, 17, 51, 0.55)';
+    ctx.stroke();
+    // engraved rings inside the plate
+    ctx.beginPath();
+    ctx.ellipse(px, baseY + 13, pw / 2 - 46, 8, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(31, 17, 51, 0.42)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(px, baseY + 12, pw / 2 - 56, 5, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(251, 240, 210, 0.4)';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+    ctx.restore();
+
+    // delicate engraved ring arcs around the muzzle (fixed to the turret)
+    ctx.save();
+    ctx.strokeStyle = 'rgba(230, 197, 126, 0.34)';
+    ctx.lineWidth = 1.3;
+    for (const [a0, a1] of [
+      [-2.62, -0.52],
+      [0.52, 2.62],
+    ] as const) {
+      ctx.beginPath();
+      ctx.arc(px, py, R + 29, a0, a1);
+      ctx.stroke();
+    }
+    // tiny diamond pips at the arc ends
+    for (const a of [-2.62, -0.52, 0.52, 2.62]) {
+      ctx.save();
+      ctx.translate(px + Math.cos(a) * (R + 29), py + Math.sin(a) * (R + 29));
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = 'rgba(230, 197, 126, 0.55)';
+      ctx.fillRect(-2.4, -2.4, 4.8, 4.8);
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // soft champagne glow pooled where the loaded bubble rests
+    const pool = ctx.createRadialGradient(px, py + 8, 6, px, py + 8, R + 34);
+    pool.addColorStop(0, 'rgba(243, 213, 142, 0.16)');
+    pool.addColorStop(0.55, 'rgba(230, 197, 126, 0.06)');
+    pool.addColorStop(1, 'rgba(230, 197, 126, 0)');
+    ctx.fillStyle = pool;
+    ctx.beginPath();
+    ctx.arc(px, py + 8, R + 34, 0, Math.PI * 2);
+    ctx.fill();
+
     // barrel points where the cannon aims; it kicks back on every shot
-    const angle = game.angle;
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(angle);
     const kick = Math.min(1, this.recoil * 0.55) * 26;
     ctx.translate(0, kick);
-    const barrel = ctx.createLinearGradient(0, -22, 0, 22);
-    barrel.addColorStop(0, 'rgba(255,236,200,0.22)');
-    barrel.addColorStop(0.5, 'rgba(190,160,255,0.30)');
-    barrel.addColorStop(1, 'rgba(120,80,200,0.18)');
+    const bLen = R + 44;
+    // midnight-velvet barrel
+    const barrel = ctx.createLinearGradient(-23, 0, 23, 0);
+    barrel.addColorStop(0, '#3C2A6C');
+    barrel.addColorStop(0.35, '#251848');
+    barrel.addColorStop(0.7, '#181036');
+    barrel.addColorStop(1, '#0E0822');
+    roundRect(ctx, -21, -bLen, 42, bLen, 17);
     ctx.fillStyle = barrel;
-    roundRect(ctx, -20, -BUBBLE_RADIUS - 30, 40, BUBBLE_RADIUS + 30, 18);
     ctx.fill();
-    ctx.restore();
+    // gold rails along the barrel edges
+    const railG = ctx.createLinearGradient(0, -bLen, 0, 0);
+    railG.addColorStop(0, '#F3D58E');
+    railG.addColorStop(0.5, 'rgba(216, 174, 95, 0.55)');
+    railG.addColorStop(1, 'rgba(196, 155, 85, 0.75)');
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = railG;
+    roundRect(ctx, -21, -bLen, 42, bLen, 17);
+    ctx.stroke();
+    // centre inlay line
+    ctx.beginPath();
+    ctx.moveTo(0, -bLen + 18);
+    ctx.lineTo(0, -R - 4);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(230, 197, 126, 0.32)';
+    ctx.stroke();
+    // brushed-gold muzzle collar
+    const collar = ctx.createLinearGradient(-24, 0, 24, 0);
+    collar.addColorStop(0, '#7A5820');
+    collar.addColorStop(0.28, '#D8AE5F');
+    collar.addColorStop(0.5, '#FBF0D2');
+    collar.addColorStop(0.74, '#C49B55');
+    collar.addColorStop(1, '#6E4E1A');
+    roundRect(ctx, -24, -bLen - 4, 48, 17, 8.5);
+    ctx.fillStyle = collar;
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(31, 17, 51, 0.42)';
+    ctx.stroke();
+    // brass recoil plate at the root of the barrel (peeks out under the bubble)
+    const plate = ctx.createLinearGradient(0, -30, 0, 2);
+    plate.addColorStop(0, '#F3D58E');
+    plate.addColorStop(0.55, '#C49B55');
+    plate.addColorStop(1, '#8A6526');
+    roundRect(ctx, -34, -28, 68, 30, 12);
+    ctx.fillStyle = plate;
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(31, 17, 51, 0.45)';
+    ctx.stroke();
     ctx.restore();
 
-    // muzzle flash ring right after a launch
+    // muzzle flash: a champagne ring right after a launch
     if (this.muzzleFlash > 0) {
       const k = this.muzzleFlash;
-      const fx = px + Math.sin(angle) * (BUBBLE_RADIUS + 26);
-      const fy = py - Math.cos(angle) * (BUBBLE_RADIUS + 26);
+      const fx = px + Math.sin(angle) * (R + 42);
+      const fy = py - Math.cos(angle) * (R + 42);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = `rgba(255,230,180,${0.75 * k})`;
+      ctx.strokeStyle = `rgba(251, 240, 210, ${0.75 * k})`;
       ctx.lineWidth = 8 * k + 1;
       ctx.beginPath();
       ctx.arc(fx, fy, 16 + (1 - k) * 46, 0, Math.PI * 2);
@@ -1001,30 +1212,40 @@ export class Renderer {
       ctx.restore();
     }
 
-    // special gauge: a ring that fills as pops and combos land
+    // charge gauge: a crisp champagne ring that fills as pops and combos land
     const ratio = game.chargeRatio;
     ctx.save();
-    ctx.lineWidth = 7;
-    ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(230, 197, 126, 0.16)';
     ctx.beginPath();
-    ctx.arc(px, py, BUBBLE_RADIUS + 17, 0, Math.PI * 2);
+    ctx.arc(px, py, R + 17, 0, Math.PI * 2);
     ctx.stroke();
     if (ratio > 0) {
       const armed = game.currentSpecial !== null;
+      const pulse = armed ? 0.72 + 0.28 * Math.abs(Math.sin(this.time * 5.5)) : 1;
+      ctx.save();
       ctx.lineCap = 'round';
-      ctx.strokeStyle = armed
-        ? `rgba(190,240,255,${0.7 + 0.3 * Math.abs(Math.sin(this.time * 6))})`
-        : 'rgba(150,238,255,0.8)';
+      ctx.shadowColor = `rgba(243, 213, 142, ${0.75 * pulse})`;
+      ctx.shadowBlur = armed ? 14 : 8;
+      ctx.strokeStyle = armed ? `rgba(251, 240, 210, ${pulse})` : '#E6C57E';
+      ctx.lineWidth = armed ? 7 : 6;
       ctx.beginPath();
-      ctx.arc(px, py, BUBBLE_RADIUS + 17, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
+      ctx.arc(px, py, R + 17, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
       ctx.stroke();
+      ctx.restore();
       if (!armed) {
-        // a bright bead at the tip of the gauge makes the fill read at a glance
+        // a bright ivory bead at the tip of the gauge
         const a = -Math.PI / 2 + Math.PI * 2 * ratio;
-        ctx.fillStyle = '#e6fbff';
+        const bx = px + Math.cos(a) * (R + 17);
+        const by = py + Math.sin(a) * (R + 17);
+        ctx.save();
+        ctx.shadowColor = 'rgba(243, 213, 142, 0.9)';
+        ctx.shadowBlur = 8;
+        ctx.fillStyle = '#FBF0D2';
         ctx.beginPath();
-        ctx.arc(px + Math.cos(a) * (BUBBLE_RADIUS + 17), py + Math.sin(a) * (BUBBLE_RADIUS + 17), 6, 0, Math.PI * 2);
+        ctx.arc(bx, by, 5.5, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
       }
     }
     ctx.restore();
@@ -1046,52 +1267,61 @@ export class Renderer {
       this.drawBubbleAt(swap.from.current, swap.from.currentSpecial, cx1, cy1, BUBBLE_DIAMETER * 1.02, 1);
       this.drawBubbleAt(swap.from.next, swap.from.nextSpecial, cx2, cy2, BUBBLE_DIAMETER * 0.84, 1);
       ctx.save();
-      ctx.strokeStyle = `rgba(255,226,170,${0.6 * Math.sin(Math.PI * sw)})`;
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = `rgba(243, 213, 142, ${0.6 * Math.sin(Math.PI * sw)})`;
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([6, 6]);
       ctx.beginPath();
       ctx.moveTo(nx, py);
       ctx.quadraticCurveTo((nx + px) / 2, py - 60, px, py);
       ctx.stroke();
       ctx.restore();
     } else {
-      // current bubble on the muzzle — a charged one wears its own hero art
+      // current bubble on the muzzle — a charged one wears its clean classic orb art
       this.drawBubbleAt(game.current, game.currentSpecial, px + backDx, py + backDy, BUBBLE_DIAMETER * 1.02, 1);
       if (game.currentSpecial) {
         ctx.save();
         ctx.font = '800 15px "Trebuchet MS", system-ui, sans-serif';
         ctx.textAlign = 'center';
         const label = game.currentSpecial === 'bomb' ? t(lang, 'specialBomb') : t(lang, 'specialRainbow');
-        const ly = py - BUBBLE_RADIUS - 46;
-        const width = ctx.measureText(label).width + 20;
-        ctx.fillStyle = 'rgba(10,5,24,0.74)';
-        roundRect(ctx, px - width / 2, ly - 15, width, 24, 12);
+        const ly = py - R - 48;
+        const width = ctx.measureText(label).width + 26;
+        roundRect(ctx, px - width / 2, ly - 14, width, 26, 13);
+        ctx.fillStyle = 'rgba(16, 10, 34, 0.84)';
         ctx.fill();
-        ctx.strokeStyle = game.currentSpecial === 'bomb' ? 'rgba(255,190,120,0.55)' : 'rgba(160,235,255,0.55)';
-        ctx.lineWidth = 1.6;
-        roundRect(ctx, px - width / 2, ly - 15, width, 24, 12);
+        ctx.lineWidth = 1.1;
+        ctx.strokeStyle = 'rgba(230, 197, 126, 0.62)';
         ctx.stroke();
-        ctx.fillStyle = game.currentSpecial === 'bomb' ? '#ffd6a4' : '#c8f4ff';
-        ctx.fillText(label, px, ly + 3);
+        ctx.fillStyle = '#F3D58E';
+        ctx.fillText(label, px, ly + 0.5);
         ctx.restore();
       }
-      // next bubble slot
+      // next bubble slot: a velvet-glass ring with a gold hairline
       ctx.save();
-      ctx.globalAlpha = 0.9;
-      ctx.fillStyle = 'rgba(255,255,255,0.06)';
       ctx.beginPath();
-      ctx.arc(nx, ny, BUBBLE_RADIUS * 1.1, 0, Math.PI * 2);
+      ctx.arc(nx, ny, R * 1.12, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(16, 10, 34, 0.62)';
       ctx.fill();
-      ctx.globalAlpha = 1;
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(230, 197, 126, 0.42)';
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(nx, ny, R * 1.12 + 4.5, 0, Math.PI * 2);
+      ctx.lineWidth = 0.9;
+      ctx.strokeStyle = 'rgba(230, 197, 126, 0.16)';
+      ctx.stroke();
+      ctx.restore();
       this.drawBubbleAt(game.next, game.nextSpecial, nx, ny, BUBBLE_DIAMETER * 0.84, 1, 0.84);
-      ctx.font = '700 16px "Trebuchet MS", system-ui, sans-serif';
-      ctx.fillStyle = 'rgba(255,235,205,0.75)';
+      ctx.save();
+      ctx.font = '700 14px "Trebuchet MS", system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(251, 246, 236, 0.62)';
       ctx.textAlign = 'center';
-      ctx.fillText(t(lang, 'next'), nx, ny - BUBBLE_RADIUS * 1.5);
+      ctx.fillText(t(lang, 'next'), nx, ny - R * 1.62);
       ctx.restore();
     }
+    ctx.restore();
   }
 
-  /** Draws a bubble (or its charged hero portrait) at a point. */
+  /** Draws a bubble (or its clean classic special orb) at a point. */
   private drawBubbleAt(
     color: ColorId,
     special: SpecialKind | null,
@@ -1159,8 +1389,8 @@ export class Renderer {
     ctx.save();
     ctx.translate(x, baseY + 4);
     const pad = ctx.createRadialGradient(0, 0, 2, 0, 0, size * 0.48);
-    pad.addColorStop(0, tense ? 'rgba(255,140,150,0.46)' : joyful ? 'rgba(255,214,120,0.5)' : 'rgba(190,160,255,0.42)');
-    pad.addColorStop(1, 'rgba(120,90,200,0)');
+    pad.addColorStop(0, tense ? 'rgba(255, 123, 142, 0.42)' : joyful ? 'rgba(243, 213, 142, 0.5)' : 'rgba(214, 174, 95, 0.34)');
+    pad.addColorStop(1, 'rgba(196, 155, 85, 0)');
     ctx.fillStyle = pad;
     ctx.beginPath();
     ctx.ellipse(0, 0, size * 0.48, size * 0.17, 0, 0, Math.PI * 2);

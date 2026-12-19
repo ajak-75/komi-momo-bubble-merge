@@ -17,6 +17,8 @@ import type { MissionKind } from './core/missions';
 import { UNLOCKS } from './core/unlocks';
 import type { ColorId, SpecialKind } from './core/types';
 import { t } from './i18n';
+import { LUXE } from './luxe';
+import { drawBombOrb, drawRainbowOrb } from './specialArt';
 
 /** World units reserved at the top of the canvas for the in-game HUD rail. */
 export const HUD_H = 136;
@@ -156,18 +158,20 @@ export class Spring {
 
 /* ------------------------------------------------------------------- palette */
 
+// Midnight Purple + Champagne Gold — deep velvet glass, ivory-cream labels and
+// brushed champagne-gold numbers and accents.
 const C = {
-  text: '#f9f4ff',
-  muted: '#b6aed2',
-  gold1: '#ffe9b0',
-  gold2: '#f6c667',
-  gold3: '#c98f2c',
-  goldDeep: '#7a4d0c',
-  pink: '#ff8cc8',
-  mint: '#7be0c0',
-  sky: '#9ad8ff',
-  red: '#ff8f8f',
-  ink: '#120a26',
+  text: LUXE.ivory,
+  muted: LUXE.ivoryMuted,
+  gold1: LUXE.goldLight,
+  gold2: LUXE.gold,
+  gold3: LUXE.goldDeep,
+  goldDeep: LUXE.goldDark,
+  pink: '#F7DCE6',
+  mint: LUXE.goldLight,
+  sky: '#E6DDF6',
+  red: LUXE.roseCoral,
+  ink: LUXE.plumInk,
 };
 
 interface Hit {
@@ -453,6 +457,36 @@ export class CanvasUi {
     ctx.restore();
   }
 
+  /** Brushed champagne-gold text: ivory highlight → champagne → deep gold. */
+  private goldLabel(
+    ctx: CanvasRenderingContext2D,
+    str: string,
+    x: number,
+    y: number,
+    size: number,
+    weight: number,
+    align: CanvasTextAlign = 'left',
+    alpha = 1,
+    from = LUXE.sheen,
+    to = LUXE.goldMid,
+  ): void {
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.font = `${weight} ${size}px ${FONT}`;
+    ctx.textAlign = align;
+    ctx.textBaseline = 'middle';
+    const g = ctx.createLinearGradient(0, y - size * 0.56, 0, y + size * 0.56);
+    g.addColorStop(0, from);
+    g.addColorStop(0.5, LUXE.goldLight);
+    g.addColorStop(1, to);
+    ctx.shadowColor = 'rgba(2, 1, 8, 0.62)';
+    ctx.shadowBlur = Math.max(3, size * 0.2);
+    ctx.shadowOffsetY = Math.max(1.5, size * 0.09);
+    ctx.fillStyle = g;
+    ctx.fillText(str, x, y);
+    ctx.restore();
+  }
+
   /** Letter-spaced centred text (canvas letterSpacing is not everywhere yet). */
   private spaced(
     ctx: CanvasRenderingContext2D,
@@ -487,59 +521,84 @@ export class CanvasUi {
     ctx: CanvasRenderingContext2D,
     r: Rect,
     radius: number,
-    fill = 'rgba(255,255,255,0.07)',
-    border = 'rgba(255,226,180,0.24)',
+    fill = 'rgba(22, 14, 42, 0.78)',
+    border = 'rgba(230, 197, 126, 0.40)',
   ): void {
+    // delicate drop shadow
     ctx.save();
+    ctx.shadowColor = 'rgba(2, 1, 8, 0.5)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 4;
     roundRect(ctx, r.x, r.y, r.w, r.h, radius);
     ctx.fillStyle = fill;
     ctx.fill();
-    // top bevel highlight
+    ctx.restore();
+
+    // inner specular sheen across the top, deep velvet foot at the bottom
+    ctx.save();
+    roundRect(ctx, r.x, r.y, r.w, r.h, radius);
+    ctx.clip();
     const hi = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
-    hi.addColorStop(0, 'rgba(255,255,255,0.12)');
-    hi.addColorStop(0.45, 'rgba(255,255,255,0.02)');
-    hi.addColorStop(1, 'rgba(0,0,0,0.10)');
+    hi.addColorStop(0, 'rgba(255, 250, 235, 0.13)');
+    hi.addColorStop(0.34, 'rgba(255, 250, 235, 0.035)');
+    hi.addColorStop(0.62, 'rgba(0, 0, 0, 0)');
+    hi.addColorStop(1, 'rgba(0, 0, 0, 0.20)');
     ctx.fillStyle = hi;
-    ctx.fill();
-    ctx.lineWidth = 1.6;
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.restore();
+
+    // crisp 1px champagne-gold hairline + faint inner ring
+    ctx.save();
+    ctx.lineWidth = 1.2;
     ctx.strokeStyle = border;
+    roundRect(ctx, r.x + 0.6, r.y + 0.6, r.w - 1.2, r.h - 1.2, Math.max(0, radius - 0.6));
     ctx.stroke();
+    if (r.h >= 30) {
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(251, 240, 210, 0.07)';
+      roundRect(ctx, r.x + 3.6, r.y + 3.6, r.w - 7.2, r.h - 7.2, Math.max(0, radius - 3.6));
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
   private panel(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, grand = false): void {
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.62)';
-    ctx.shadowBlur = 34;
-    ctx.shadowOffsetY = 16;
+    ctx.shadowColor = 'rgba(2, 1, 8, 0.68)';
+    ctx.shadowBlur = 44;
+    ctx.shadowOffsetY = 20;
     const g = ctx.createLinearGradient(0, y, 0, y + h);
     if (grand) {
-      g.addColorStop(0, 'rgba(96, 66, 26, 0.97)');
-      g.addColorStop(0.6, 'rgba(56, 34, 46, 0.98)');
-      g.addColorStop(1, 'rgba(26, 14, 38, 0.985)');
+      g.addColorStop(0, 'rgba(72, 48, 26, 0.97)');
+      g.addColorStop(0.35, 'rgba(44, 26, 40, 0.975)');
+      g.addColorStop(1, 'rgba(16, 10, 34, 0.985)');
     } else {
-      g.addColorStop(0, 'rgba(48, 33, 92, 0.97)');
-      g.addColorStop(0.55, 'rgba(30, 20, 62, 0.98)');
-      g.addColorStop(1, 'rgba(16, 10, 36, 0.985)');
+      g.addColorStop(0, 'rgba(38, 24, 74, 0.965)');
+      g.addColorStop(0.45, 'rgba(24, 15, 50, 0.97)');
+      g.addColorStop(1, 'rgba(11, 7, 26, 0.98)');
     }
-    roundRect(ctx, x, y, w, h, 34);
+    roundRect(ctx, x, y, w, h, 32);
     ctx.fillStyle = g;
     ctx.fill();
     ctx.restore();
-    // inner top highlight + rim
+    // champagne hairline rim + inner inlay + top specular sheen
     ctx.save();
-    roundRect(ctx, x, y, w, h, 34);
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = grand ? 'rgba(255,214,120,0.55)' : 'rgba(255,226,180,0.22)';
+    roundRect(ctx, x + 0.7, y + 0.7, w - 1.4, h - 1.4, 31.3);
+    ctx.lineWidth = 1.5;
+    const rim = ctx.createLinearGradient(0, y, 0, y + h);
+    rim.addColorStop(0, grand ? 'rgba(251, 240, 210, 0.9)' : 'rgba(243, 213, 142, 0.72)');
+    rim.addColorStop(0.5, 'rgba(230, 197, 126, 0.38)');
+    rim.addColorStop(1, 'rgba(196, 155, 85, 0.42)');
+    ctx.strokeStyle = rim;
     ctx.stroke();
-    roundRect(ctx, x + 3, y + 3, w - 6, h - 6, 31);
-    ctx.lineWidth = 1.4;
-    ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+    roundRect(ctx, x + 5, y + 5, w - 10, h - 10, 27.5);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(251, 240, 210, 0.08)';
     ctx.stroke();
-    const hi = ctx.createLinearGradient(0, y, 0, y + 60);
-    hi.addColorStop(0, 'rgba(255,255,255,0.10)');
-    hi.addColorStop(1, 'rgba(255,255,255,0)');
-    roundRect(ctx, x + 4, y + 4, w - 8, 60, 30);
+    const hi = ctx.createLinearGradient(0, y, 0, y + 72);
+    hi.addColorStop(0, 'rgba(255, 250, 235, 0.12)');
+    hi.addColorStop(1, 'rgba(255, 250, 235, 0)');
+    roundRect(ctx, x + 7, y + 7, w - 14, 62, 27);
     ctx.fillStyle = hi;
     ctx.fill();
     ctx.restore();
@@ -547,9 +606,9 @@ export class CanvasUi {
 
   private scrim(ctx: CanvasRenderingContext2D, H: number, a: number): void {
     const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, `rgba(14, 8, 34, ${a + 0.06})`);
-    g.addColorStop(0.5, `rgba(7, 4, 18, ${a})`);
-    g.addColorStop(1, `rgba(5, 2, 12, ${Math.min(0.96, a + 0.08)})`);
+    g.addColorStop(0, `rgba(10, 5, 24, ${Math.min(0.97, a + 0.08)})`);
+    g.addColorStop(0.5, `rgba(8, 4, 18, ${a})`);
+    g.addColorStop(1, `rgba(4, 2, 10, ${Math.min(0.97, a + 0.08)})`);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 720, H);
   }
@@ -611,22 +670,22 @@ export class CanvasUi {
     ctx.restore();
   }
 
-  private iconStar(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, fill = '#ffd479', glow = false): void {
+  private iconStar(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, fill = '#F3D58E', glow = false): void {
     ctx.save();
     if (glow) {
-      ctx.shadowColor = 'rgba(255,190,80,0.85)';
+      ctx.shadowColor = 'rgba(243, 213, 142, 0.85)';
       ctx.shadowBlur = r * 1.6;
     }
     const g = ctx.createLinearGradient(x, y - r, x, y + r);
-    g.addColorStop(0, '#fff6d6');
+    g.addColorStop(0, '#FDF5DC');
     g.addColorStop(0.5, fill);
-    g.addColorStop(1, '#d9942f');
+    g.addColorStop(1, '#B4883F');
     ctx.fillStyle = g;
     starPath(ctx, x, y + r * 0.06, r, 5);
     ctx.fill();
     ctx.lineWidth = Math.max(1.5, r * 0.14);
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(110,64,8,0.75)';
+    ctx.strokeStyle = 'rgba(104, 72, 22, 0.75)';
     ctx.stroke();
     ctx.restore();
   }
@@ -643,8 +702,8 @@ export class CanvasUi {
 
   private iconSound(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, on: boolean): void {
     ctx.save();
-    ctx.fillStyle = on ? C.gold1 : 'rgba(214,202,245,0.55)';
-    ctx.strokeStyle = on ? C.gold1 : 'rgba(214,202,245,0.55)';
+    ctx.fillStyle = on ? C.gold1 : 'rgba(251, 246, 236, 0.45)';
+    ctx.strokeStyle = on ? C.gold1 : 'rgba(251, 246, 236, 0.45)';
     ctx.lineWidth = Math.max(2, r * 0.16);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -767,71 +826,122 @@ export class CanvasUi {
     ctx.globalAlpha *= dim ? 0.45 : 1;
 
     if (o.style === 'primary') {
-      // skirt gives the button depth; it shortens while pressed
-      const lift = pressed ? 3 : 7;
+      // ---- satin champagne-gold button ----
+      const lift = pressed ? 2 : 6;
+      // warm skirt + soft drop shadow
       ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,0.55)';
-      ctx.shadowBlur = 22;
-      ctx.shadowOffsetY = 12;
+      ctx.shadowColor = 'rgba(2, 1, 8, 0.6)';
+      ctx.shadowBlur = 24;
+      ctx.shadowOffsetY = 14;
       roundRect(ctx, r.x, r.y + lift, r.w, r.h, radius);
-      ctx.fillStyle = '#a86a1e';
+      const skirt = ctx.createLinearGradient(0, r.y + lift, 0, r.y + lift + r.h);
+      skirt.addColorStop(0, '#9A7433');
+      skirt.addColorStop(1, '#6B4B1E');
+      ctx.fillStyle = skirt;
       ctx.fill();
       ctx.restore();
+
+      // satin face
       const g = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
-      g.addColorStop(0, '#fff0b8');
-      g.addColorStop(0.5, '#f7c35d');
-      g.addColorStop(1, '#dd9a2f');
+      g.addColorStop(0, '#FDF3D6');
+      g.addColorStop(0.22, '#F3D58E');
+      g.addColorStop(0.55, '#E0BA6C');
+      g.addColorStop(0.86, '#C49B55');
+      g.addColorStop(1, '#B3883F');
       roundRect(ctx, r.x, r.y, r.w, r.h, radius);
       ctx.fillStyle = g;
       ctx.fill();
-      ctx.lineWidth = 2.4;
-      ctx.strokeStyle = 'rgba(255,250,220,0.75)';
-      ctx.stroke();
-      const hi = ctx.createLinearGradient(0, r.y, 0, r.y + r.h * 0.5);
-      hi.addColorStop(0, 'rgba(255,255,255,0.6)');
-      hi.addColorStop(1, 'rgba(255,255,255,0)');
-      roundRect(ctx, r.x + 6, r.y + 4, r.w - 12, r.h * 0.46, radius);
-      ctx.fillStyle = hi;
-      ctx.fill();
-    } else if (o.style === 'ghost') {
-      const lift = pressed ? 2 : 5;
+
+      // diagonal satin sheen + soft foot shade
       ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      roundRect(ctx, r.x, r.y, r.w, r.h, radius);
+      ctx.clip();
+      const sheen = ctx.createLinearGradient(r.x, r.y, r.x + r.w * 0.72, r.y + r.h);
+      sheen.addColorStop(0, 'rgba(255, 253, 244, 0.34)');
+      sheen.addColorStop(0.3, 'rgba(255, 253, 244, 0.06)');
+      sheen.addColorStop(0.55, 'rgba(255, 253, 244, 0)');
+      sheen.addColorStop(0.82, 'rgba(90, 58, 18, 0.10)');
+      sheen.addColorStop(1, 'rgba(90, 58, 18, 0.24)');
+      ctx.fillStyle = sheen;
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.restore();
+
+      // refined top highlight rim
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      const inset = 5;
+      ctx.moveTo(r.x + radius, r.y + inset);
+      ctx.lineTo(r.x + r.w - radius, r.y + inset);
+      ctx.quadraticCurveTo(r.x + r.w - inset, r.y + inset, r.x + r.w - inset, r.y + radius);
+      ctx.strokeStyle = 'rgba(255, 253, 244, 0.82)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
+
+      // outer hairline + bottom inner bevel
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = 'rgba(255, 250, 230, 0.68)';
+      roundRect(ctx, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, radius);
+      ctx.stroke();
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = 'rgba(90, 58, 18, 0.28)';
+      roundRect(ctx, r.x + 2.5, r.y + 2.5, r.w - 5, r.h - 5, Math.max(0, radius - 2.5));
+      ctx.stroke();
+    } else if (o.style === 'ghost') {
+      // ---- velvet plum-glass button with a hairline champagne-gold ring ----
+      const lift = pressed ? 1.5 : 4;
+      ctx.save();
+      ctx.shadowColor = 'rgba(2, 1, 8, 0.52)';
       ctx.shadowBlur = 16;
       ctx.shadowOffsetY = 8;
       roundRect(ctx, r.x, r.y + lift, r.w, r.h, radius);
-      ctx.fillStyle = '#150d2e';
+      ctx.fillStyle = '#0D0820';
       ctx.fill();
       ctx.restore();
       const g = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
-      g.addColorStop(0, 'rgba(74, 54, 128, 0.95)');
-      g.addColorStop(1, 'rgba(38, 26, 76, 0.96)');
+      g.addColorStop(0, 'rgba(48, 31, 90, 0.94)');
+      g.addColorStop(0.5, 'rgba(30, 19, 62, 0.95)');
+      g.addColorStop(1, 'rgba(18, 11, 40, 0.96)');
       roundRect(ctx, r.x, r.y, r.w, r.h, radius);
       ctx.fillStyle = g;
       ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = 'rgba(255,226,180,0.34)';
-      ctx.stroke();
+      ctx.save();
+      roundRect(ctx, r.x, r.y, r.w, r.h, radius);
+      ctx.clip();
       const hi = ctx.createLinearGradient(0, r.y, 0, r.y + r.h * 0.5);
-      hi.addColorStop(0, 'rgba(255,255,255,0.16)');
-      hi.addColorStop(1, 'rgba(255,255,255,0)');
+      hi.addColorStop(0, 'rgba(251, 240, 210, 0.16)');
+      hi.addColorStop(1, 'rgba(251, 240, 210, 0)');
       roundRect(ctx, r.x + 4, r.y + 3, r.w - 8, r.h * 0.48, radius);
       ctx.fillStyle = hi;
       ctx.fill();
+      ctx.restore();
+      const rim = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
+      rim.addColorStop(0, 'rgba(251, 240, 210, 0.66)');
+      rim.addColorStop(0.5, 'rgba(230, 197, 126, 0.38)');
+      rim.addColorStop(1, 'rgba(161, 120, 52, 0.42)');
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = rim;
+      roundRect(ctx, r.x + 0.6, r.y + 0.6, r.w - 1.2, r.h - 1.2, radius);
+      ctx.stroke();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(251, 240, 210, 0.07)';
+      roundRect(ctx, r.x + 3.6, r.y + 3.6, r.w - 7.2, r.h - 7.2, Math.max(0, radius - 3.6));
+      ctx.stroke();
     } else {
       const view = this.spring(`${id}:view`);
-      this.chip(ctx, r, radius, view.value < 0.995 ? 'rgba(255,214,120,0.16)' : 'rgba(255,255,255,0.07)', 'rgba(255,226,180,0.3)');
+      this.chip(ctx, r, radius, view.value < 0.995 ? 'rgba(56, 38, 22, 0.82)' : 'rgba(22, 14, 42, 0.78)', 'rgba(230, 197, 126, 0.38)');
     }
 
     if (o.glow) {
       const pulse = 0.55 + 0.45 * Math.abs(Math.sin(this.time * 4.2));
       roundRect(ctx, r.x - 5, r.y - 5, r.w + 10, r.h + 10, radius + 4);
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = `rgba(150,238,255,${0.55 * pulse})`;
+      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = `rgba(243, 213, 142, ${0.55 * pulse})`;
       ctx.stroke();
     }
 
-    const color = o.style === 'primary' ? '#2a1400' : o.style === 'chip' ? C.gold1 : C.gold1;
+    const color = o.style === 'primary' ? LUXE.plumInk : o.style === 'ghost' ? C.text : C.gold1;
     const size = o.size ?? 26;
     ctx.save();
     ctx.font = `800 ${size}px ${FONT}`;
@@ -843,15 +953,28 @@ export class CanvasUi {
     let tx = cx - contentW / 2;
     if (o.icon) {
       const ix = tx + iconSize / 2;
+      ctx.save();
+      ctx.fillStyle = o.style === 'primary' ? LUXE.plumInk : C.gold1;
       o.icon(ctx, ix, cy - (o.sub ? 6 : 0), iconSize / 2);
+      ctx.restore();
       tx += iconSize + iconGap;
     }
     if (o.label) {
-      const col = o.style === 'primary' ? color : C.gold1;
-      this.label(ctx, o.label, o.spacing ? tx : tx, cy - (o.sub ? 6 : 0) - (o.spacing ? 0 : 0) + 1, size, 800, col, 'left', 1, o.style === 'primary' ? 'rgba(120,64,0,0.35)' : undefined);
+      this.label(
+        ctx,
+        o.label,
+        o.spacing ? tx : tx,
+        cy - (o.sub ? 6 : 0) + 1,
+        size,
+        800,
+        color,
+        'left',
+        1,
+        o.style === 'primary' ? 'rgba(255, 248, 224, 0.32)' : undefined,
+      );
     }
     if (o.sub) {
-      this.label(ctx, o.sub, cx, cy + size * 0.72, 15, 700, 'rgba(214,202,245,0.8)', 'center');
+      this.label(ctx, o.sub, cx, cy + size * 0.72, 15, 700, 'rgba(251, 246, 236, 0.62)', 'center');
     }
     ctx.restore();
   }
@@ -871,57 +994,81 @@ export class CanvasUi {
     ctx.translate(cx, cy);
     ctx.scale(sp.value, sp.value);
     ctx.globalAlpha *= opts.dim ? 0.42 : 1;
-    // shadow
+    // skirt + soft shadow
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.5)';
-    ctx.shadowBlur = 12;
-    ctx.shadowOffsetY = 5;
-    ctx.fillStyle = '#140c2c';
+    ctx.shadowColor = 'rgba(2, 1, 8, 0.55)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = '#0D0820';
     ctx.beginPath();
-    ctx.arc(0, 3, r, 0, TAU);
+    ctx.arc(0, 2.5, r, 0, TAU);
     ctx.fill();
     ctx.restore();
+    // velvet plum-glass body
     const g = ctx.createLinearGradient(0, -r, 0, r);
-    g.addColorStop(0, '#4c3884');
-    g.addColorStop(0.55, '#2d1f58');
-    g.addColorStop(1, '#180f34');
+    g.addColorStop(0, '#3E2A72');
+    g.addColorStop(0.45, '#241648');
+    g.addColorStop(1, '#120B28');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, TAU);
     ctx.fill();
-    ctx.lineWidth = 2.2;
-    ctx.strokeStyle = opts.ring ?? 'rgba(255,226,180,0.42)';
-    ctx.beginPath();
-    ctx.arc(0, 0, r - 1.2, 0, TAU);
-    ctx.stroke();
+    // top specular
     const gl = ctx.createLinearGradient(0, -r, 0, 0);
-    gl.addColorStop(0, 'rgba(255,255,255,0.22)');
-    gl.addColorStop(1, 'rgba(255,255,255,0)');
+    gl.addColorStop(0, 'rgba(251, 240, 210, 0.20)');
+    gl.addColorStop(1, 'rgba(251, 240, 210, 0)');
     ctx.fillStyle = gl;
     ctx.beginPath();
-    ctx.ellipse(0, -r * 0.42, r * 0.7, r * 0.44, 0, 0, TAU);
+    ctx.ellipse(0, -r * 0.42, r * 0.66, r * 0.4, 0, 0, TAU);
     ctx.fill();
+    // hairline champagne-gold ring + inner hairline
+    const ring = ctx.createLinearGradient(0, -r, 0, r);
+    ring.addColorStop(0, 'rgba(251, 240, 210, 0.82)');
+    ring.addColorStop(0.5, 'rgba(230, 197, 126, 0.48)');
+    ring.addColorStop(1, 'rgba(161, 120, 52, 0.52)');
+    ctx.lineWidth = Math.max(1.3, r * 0.07);
+    ctx.strokeStyle = opts.ring ?? ring;
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 0.7, 0, TAU);
+    ctx.stroke();
+    ctx.lineWidth = 0.9;
+    ctx.strokeStyle = 'rgba(251, 240, 210, 0.09)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 3.4, 0, TAU);
+    ctx.stroke();
     icon(ctx, 0, 0, r * 0.62);
     if (opts.glow) {
       const pulse = 0.5 + 0.5 * Math.abs(Math.sin(this.time * 5));
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = `rgba(150,238,255,${0.4 + 0.5 * pulse})`;
+      ctx.save();
+      ctx.shadowColor = 'rgba(243, 213, 142, 0.9)';
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = `rgba(251, 240, 210, ${0.4 + 0.5 * pulse})`;
       ctx.beginPath();
       ctx.arc(0, 0, r + 6, 0, TAU);
       ctx.stroke();
+      ctx.restore();
     }
     if (opts.badge !== undefined) {
       const bx = r * 0.74;
       const by = r * 0.74;
       ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,0.5)';
+      ctx.shadowColor = 'rgba(2, 1, 8, 0.55)';
       ctx.shadowBlur = 6;
       ctx.shadowOffsetY = 2;
       roundRect(ctx, bx - 16, by - 12, 32, 24, 12);
-      ctx.fillStyle = '#ffd479';
+      const bg = ctx.createLinearGradient(0, by - 12, 0, by + 12);
+      bg.addColorStop(0, '#FBF0D2');
+      bg.addColorStop(0.55, '#E6C57E');
+      bg.addColorStop(1, '#C49B55');
+      ctx.fillStyle = bg;
       ctx.fill();
       ctx.restore();
-      this.label(ctx, opts.badge, bx, by + 0.5, 16, 900, '#2a1400', 'center');
+      roundRect(ctx, bx - 16, by - 12, 32, 24, 12);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(31, 17, 51, 0.45)';
+      ctx.stroke();
+      this.label(ctx, opts.badge, bx, by + 0.5, 15, 900, LUXE.plumInk, 'center');
     }
     ctx.restore();
   }
@@ -931,173 +1078,154 @@ export class CanvasUi {
   private drawHud(ctx: CanvasRenderingContext2D, s: UiState, dt: number): void {
     const top = this.safeTop;
     const H = HUD_H + top;
-    const row1 = top + 33;
-    const row2 = top + 88;
+    const row1 = top + 36;
+    const row2 = top + 92;
 
+    // ---- the top rail: a deep obsidian-velvet band with a champagne hairline
     ctx.save();
     const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, 'rgba(30, 18, 64, 0.985)');
-    g.addColorStop(0.68, 'rgba(19, 11, 42, 0.965)');
-    g.addColorStop(1, 'rgba(12, 7, 28, 0.90)');
+    g.addColorStop(0, 'rgba(16, 10, 34, 0.99)');
+    g.addColorStop(0.62, 'rgba(11, 7, 26, 0.985)');
+    g.addColorStop(1, 'rgba(8, 4, 18, 0.97)');
     ctx.fillStyle = g;
-    roundRect(ctx, -2, -34, 724, H + 26, 30);
+    roundRect(ctx, -2, -36, 724, H + 26, 26);
     ctx.fill();
-    const sheen = ctx.createLinearGradient(0, 0, 0, top + 42);
-    sheen.addColorStop(0, 'rgba(255,255,255,0.08)');
-    sheen.addColorStop(1, 'rgba(255,255,255,0)');
+    const sheen = ctx.createLinearGradient(0, 0, 0, top + 44);
+    sheen.addColorStop(0, 'rgba(251, 240, 210, 0.075)');
+    sheen.addColorStop(1, 'rgba(251, 240, 210, 0)');
     ctx.fillStyle = sheen;
-    ctx.fillRect(0, 0, 720, top + 42);
-    ctx.fillStyle = 'rgba(255,220,160,0.30)';
-    ctx.fillRect(0, H - 3, 720, 2);
-    ctx.fillStyle = 'rgba(255,220,160,0.10)';
-    ctx.fillRect(0, H - 6, 720, 2);
-    const sh = ctx.createLinearGradient(0, H, 0, H + 26);
-    sh.addColorStop(0, 'rgba(4,2,12,0.45)');
-    sh.addColorStop(1, 'rgba(4,2,12,0)');
+    ctx.fillRect(0, 0, 720, top + 44);
+    const rail = ctx.createLinearGradient(0, 0, 720, 0);
+    rail.addColorStop(0, 'rgba(196, 155, 85, 0.30)');
+    rail.addColorStop(0.5, 'rgba(243, 213, 142, 0.62)');
+    rail.addColorStop(1, 'rgba(196, 155, 85, 0.30)');
+    ctx.strokeStyle = rail;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(0, H - 10);
+    ctx.lineTo(720, H - 10);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(230, 197, 126, 0.14)';
+    ctx.fillRect(0, H - 6, 720, 1);
+    const sh = ctx.createLinearGradient(0, H - 10, 0, H + 18);
+    sh.addColorStop(0, 'rgba(4, 2, 12, 0.42)');
+    sh.addColorStop(1, 'rgba(4, 2, 12, 0)');
     ctx.fillStyle = sh;
-    ctx.fillRect(0, H, 720, 26);
+    ctx.fillRect(0, H - 10, 720, 28);
     ctx.restore();
 
     // ---- row 1: stage · name · coins · stars · tension · sound · pause
-    const pill: Rect = { x: 12, y: top + 10, w: 88, h: 46 };
-    this.chip(ctx, pill, 16, 'rgba(255,255,255,0.075)', 'rgba(255,226,180,0.3)');
-    const wn = this.measure(ctx, String(s.level), 29, 800);
-    const wm = this.measure(ctx, `/${s.totalStages}`, 15, 700);
+    const pill: Rect = { x: 14, y: row1 - 22, w: 86, h: 44 };
+    this.chip(ctx, pill, 15);
+    const wn = this.measure(ctx, String(s.level), 29, 900);
+    const wm = this.measure(ctx, `/${s.totalStages}`, 14, 700);
     const tx = pill.x + (pill.w - (wn + 3 + wm)) / 2;
-    this.label(ctx, String(s.level), tx, row1 + 1, 29, 800, C.gold1, 'left', 1, 'rgba(40,18,0,0.5)');
-    this.label(ctx, `/${s.totalStages}`, tx + wn + 3, row1 + 6, 15, 700, 'rgba(214,202,245,0.7)', 'left');
-    this.label(ctx, this.fit(ctx, s.stageName, 150, 22, 700), 110, row1, 22, 700, '#ece5ff');
+    this.goldLabel(ctx, String(s.level), tx, row1 + 1, 29, 900, 'left');
+    this.label(ctx, `/${s.totalStages}`, tx + wn + 3, row1 + 6, 14, 700, C.muted, 'left');
+    this.label(ctx, this.fit(ctx, s.stageName, 130, 21, 700), 110, row1, 21, 700, C.text);
 
     // coin chip
-    const coin: Rect = { x: 266, y: top + 13, w: 92, h: 40 };
-    this.chip(ctx, coin, 20, 'rgba(255,214,120,0.12)', 'rgba(255,214,120,0.34)');
-    this.iconCoin(ctx, coin.x + 20, row1, 11);
-    this.label(ctx, this.fit(ctx, this.num(s.coins), 54, 20, 800), coin.x + 36, row1 + 1, 20, 800, C.gold1);
+    const coin: Rect = { x: 250, y: row1 - 19, w: 88, h: 38 };
+    this.chip(ctx, coin, 19, 'rgba(46, 32, 18, 0.72)', 'rgba(230, 197, 126, 0.46)');
+    this.iconCoin(ctx, coin.x + 20, row1, 10.5);
+    this.goldLabel(ctx, this.fit(ctx, this.num(s.coins), 46, 19, 800), coin.x + 34, row1 + 1, 19, 800, 'left');
 
     // star chip
-    const star: Rect = { x: 364, y: top + 13, w: 80, h: 40 };
-    this.chip(ctx, star, 20, 'rgba(255,255,255,0.06)', 'rgba(255,226,180,0.22)');
-    this.iconStar(ctx, star.x + 20, row1, 11);
-    this.label(ctx, this.fit(ctx, this.num(s.totalStars), 42, 20, 800), star.x + 36, row1 + 1, 20, 800, '#ffe6a8');
+    const star: Rect = { x: 344, y: row1 - 19, w: 74, h: 38 };
+    this.chip(ctx, star, 19, 'rgba(22, 14, 42, 0.78)', 'rgba(230, 197, 126, 0.32)');
+    this.iconStar(ctx, star.x + 19, row1, 10.5);
+    this.goldLabel(ctx, this.fit(ctx, this.num(s.totalStars), 36, 19, 800), star.x + 33, row1 + 1, 19, 800, 'left');
 
     // tension badge: the visible difficulty dial (forced-row timer)
-    const badge: Rect = { x: 450, y: top + 13, w: 140, h: 40 };
+    const badge: Rect = { x: 424, y: row1 - 19, w: 138, h: 38 };
     if (s.dropEvery <= 0) {
-      this.chip(ctx, badge, 20, 'rgba(123,224,192,0.12)', 'rgba(123,224,192,0.46)');
+      this.chip(ctx, badge, 19, 'rgba(22, 14, 42, 0.78)', 'rgba(230, 197, 126, 0.36)');
       const txt = t(s.lang, 'safe');
-      const tw = this.measure(ctx, txt, 20, 800);
-      const startX = badge.x + (badge.w - (tw + 18)) / 2;
+      const tw = this.measure(ctx, txt, 19, 800);
+      const startX = badge.x + (badge.w - (tw + 16)) / 2;
       ctx.save();
-      ctx.fillStyle = '#7be0c0';
-      ctx.shadowColor = 'rgba(123,224,192,0.8)';
+      ctx.fillStyle = C.gold1;
+      ctx.shadowColor = 'rgba(243, 213, 142, 0.8)';
       ctx.shadowBlur = 8;
       ctx.beginPath();
-      ctx.arc(startX + 6, row1, 6, 0, TAU);
+      ctx.arc(startX + 5, row1, 5, 0, TAU);
       ctx.fill();
       ctx.restore();
-      this.label(ctx, txt, startX + 18, row1 + 1, 20, 800, '#b6ffd8');
+      this.label(ctx, txt, startX + 16, row1 + 1, 19, 800, C.text);
     } else {
       const left = Math.max(0, s.shotsUntilRow);
-      const warn = left <= 1;
-      const mid = !warn && left <= Math.max(2, Math.ceil(s.dropEvery * 0.4));
-      const tone = warn ? '255,123,143' : mid ? '255,192,106' : '255,214,120';
-      const fill = warn ? `rgba(255,90,120,${0.16 + 0.10 * (1 + Math.sin(this.time * 9)) / 2})` : `rgba(${tone},0.13)`;
-      this.chip(ctx, badge, 20, fill, `rgba(${tone},0.55)`);
+      const warn = left <= 2;
+      const mid = !warn && left <= Math.max(3, Math.ceil(s.dropEvery * 0.4));
+      const tone = warn ? '255, 123, 142' : mid ? '232, 180, 106' : '230, 197, 126';
+      const blink = warn ? 0.5 + 0.5 * Math.abs(Math.sin(this.time * 7)) : 0.5;
+      const fill = warn ? `rgba(${tone}, ${0.16 + 0.1 * blink})` : `rgba(${tone}, 0.10)`;
+      this.chip(ctx, badge, 19, fill, `rgba(${tone}, ${warn ? 0.62 : 0.42})`);
       const pulse = warn ? 0.65 + 0.35 * Math.abs(Math.sin(this.time * 9)) : 1;
-      const col = warn ? '#ffb3c0' : mid ? '#ffd39a' : C.gold1;
+      const col = warn ? LUXE.roseSoft : mid ? LUXE.goldLight : C.gold1;
       if (left <= 0) {
-        this.label(ctx, t(s.lang, 'dropNow'), badge.x + badge.w / 2, row1 + 1, 21, 900, col, 'center', pulse);
+        this.label(ctx, t(s.lang, 'dropNow'), badge.x + badge.w / 2, row1 + 1, 20, 900, col, 'center', pulse);
       } else {
-        this.iconDrop(ctx, badge.x + 22, row1, 11, col);
-        this.label(ctx, t(s.lang, 'dropLabel'), badge.x + 38, row1 + 1, 17, 800, col);
-        this.label(ctx, String(left), badge.x + badge.w - 14, row1 + 1, 25, 900, col, 'right', pulse);
+        this.iconDrop(ctx, badge.x + 21, row1, 10.5, col);
+        this.label(ctx, t(s.lang, 'dropLabel'), badge.x + 36, row1 + 1, 16, 800, col);
+        this.label(ctx, String(left), badge.x + badge.w - 16, row1 + 1, 24, 900, col, 'right', pulse);
       }
     }
 
     // sound + pause circular buttons (row 1, right end)
-    this.circleButton(ctx, 'sound', 610, row1, 22, (c, x, y, r) => this.iconSound(c, x, y, r, s.sfx), {
-      ring: s.sfx ? 'rgba(255,226,180,0.42)' : 'rgba(214,202,245,0.25)',
+    this.circleButton(ctx, 'sound', 610, row1, 21, (c, x, y, r) => this.iconSound(c, x, y, r, s.sfx), {
+      ring: s.sfx ? undefined : 'rgba(251, 246, 236, 0.28)',
     });
-    this.circleButton(ctx, 'pause', 668, row1, 22, (c, x, y, r) => this.iconPause(c, x, y, r, C.gold1));
+    this.circleButton(ctx, 'pause', 670, row1, 21, (c, x, y, r) => this.iconPause(c, x, y, r, C.gold1));
 
     // ---- row 2: mission · track · star-par chip · score
     const m = s.mission;
     if (m) {
-      this.iconMission(ctx, m.kind, 30, row2, 13, m.done ? '#b6ffd8' : C.gold2);
+      this.iconMission(ctx, m.kind, 30, row2, 13, m.done ? C.gold1 : C.gold2);
       const countText = `${this.num(Math.min(m.have, m.goal))} / ${this.num(m.goal)}`;
       const cw = this.measure(ctx, countText, 21, 800);
-      const lab = this.fit(ctx, m.label, Math.max(60, 228 - cw - 10), 21, 700);
+      const lab = this.fit(ctx, m.label, Math.max(60, 240 - cw - 10), 21, 700);
       const lw = this.measure(ctx, lab, 21, 700);
-      this.label(ctx, lab, 50, row2, 21, 700, '#e9e2fb');
-      this.label(ctx, countText, 50 + lw + 10, row2 + 1, 21, 800, m.done ? '#b6ffd8' : C.gold1);
+      this.label(ctx, lab, 50, row2, 21, 700, C.text);
+      this.goldLabel(ctx, countText, 50 + lw + 10, row2 + 1, 21, 800, 'left');
 
-      const tr: Rect = { x: 300, y: row2 - 8, w: 150, h: 16 };
-      ctx.save();
-      roundRect(ctx, tr.x, tr.y, tr.w, tr.h, 8);
-      ctx.fillStyle = 'rgba(255,255,255,0.10)';
-      ctx.fill();
-      ctx.lineWidth = 1.4;
-      ctx.strokeStyle = 'rgba(255,255,255,0.10)';
-      ctx.stroke();
+      const tr: Rect = { x: 298, y: row2 - 8, w: 156, h: 16 };
+      this.chip(ctx, tr, 8, 'rgba(10, 6, 24, 0.62)', 'rgba(230, 197, 126, 0.30)');
       const ratio = Math.max(0, Math.min(1, this.ratioSmooth));
       if (ratio > 0.005) {
         ctx.save();
-        roundRect(ctx, tr.x, tr.y, tr.w, tr.h, 8);
+        roundRect(ctx, tr.x + 2, tr.y + 2, tr.w - 4, tr.h - 4, 6);
         ctx.clip();
         const fg = ctx.createLinearGradient(tr.x, 0, tr.x + tr.w, 0);
-        if (m.done) {
-          fg.addColorStop(0, '#7be0c0');
-          fg.addColorStop(1, '#b6ffd8');
-        } else {
-          fg.addColorStop(0, '#ffd479');
-          fg.addColorStop(0.62, '#ff8cc8');
-          fg.addColorStop(1, '#b598ff');
-        }
+        fg.addColorStop(0, '#C49B55');
+        fg.addColorStop(0.55, '#F3D58E');
+        fg.addColorStop(1, '#FBF0D2');
         ctx.fillStyle = fg;
-        roundRect(ctx, tr.x, tr.y, Math.max(16, tr.w * ratio), tr.h, 8);
+        roundRect(ctx, tr.x + 2, tr.y + 2, Math.max(10, (tr.w - 4) * ratio), tr.h - 4, 6);
         ctx.fill();
-        ctx.fillStyle = 'rgba(255,255,255,0.35)';
-        roundRect(ctx, tr.x + 3, tr.y + 2, Math.max(8, tr.w * ratio - 6), 4, 2);
+        ctx.fillStyle = 'rgba(255, 253, 244, 0.45)';
+        roundRect(ctx, tr.x + 4, tr.y + 3.5, Math.max(6, (tr.w - 4) * ratio - 4), 3, 1.5);
         ctx.fill();
         ctx.restore();
       }
-      ctx.restore();
     }
 
     // "remaining shots for ★★★" chip
     const parLeft = Math.max(0, s.parLeft);
     const parOn = parLeft > 0;
-    const par: Rect = { x: 458, y: row2 - 18, w: 110, h: 36 };
+    const par: Rect = { x: 462, y: row2 - 17, w: 118, h: 34 };
     this.chip(
       ctx,
       par,
-      18,
-      parOn ? 'rgba(255,214,120,0.10)' : 'rgba(255,255,255,0.045)',
-      parOn ? 'rgba(255,214,120,0.32)' : 'rgba(255,255,255,0.12)',
+      17,
+      parOn ? 'rgba(46, 32, 18, 0.72)' : 'rgba(22, 14, 42, 0.62)',
+      parOn ? 'rgba(230, 197, 126, 0.46)' : 'rgba(251, 246, 236, 0.12)',
     );
-    this.iconStar(ctx, par.x + 18, row2, 10, parOn ? '#ffd479' : 'rgba(255,255,255,0.28)');
-    this.label(
-      ctx,
-      t(s.lang, 'parTriple'),
-      par.x + 31,
-      row2 + 1,
-      15,
-      800,
-      parOn ? 'rgba(255,233,176,0.9)' : 'rgba(214,202,245,0.4)',
-    );
-    this.label(
-      ctx,
-      String(parLeft),
-      par.x + par.w - 12,
-      row2 + 1,
-      22,
-      900,
-      parOn ? C.gold1 : 'rgba(214,202,245,0.45)',
-      'right',
-    );
+    this.iconStar(ctx, par.x + 18, row2, 9.5, parOn ? '#F3D58E' : 'rgba(251, 246, 236, 0.24)');
+    this.label(ctx, t(s.lang, 'parTriple'), par.x + 30, row2 + 1, 14, 800, parOn ? 'rgba(243, 213, 142, 0.92)' : 'rgba(251, 246, 236, 0.36)');
+    this.goldLabel(ctx, String(parLeft), par.x + par.w - 13, row2 + 1, 21, 900, 'right', parOn ? 1 : 0.4);
 
     // score
-    this.label(ctx, this.num(s.score), 704, row2 + 1, 27, 800, C.gold1, 'right', 1, 'rgba(30,14,0,0.55)');
+    this.goldLabel(ctx, this.num(s.score), 704, row2 + 1, 27, 900, 'right');
 
     void dt;
   }
@@ -1105,8 +1233,8 @@ export class CanvasUi {
   /* --------------------------------------------------------- field buttons */
 
   private drawFieldButtons(ctx: CanvasRenderingContext2D, s: UiState, worldH: number): void {
-    this.drawTool(ctx, 'bomb', 48, worldH - 232, 34, 'momoGolfer', s.bomb, s.canBomb && s.bomb > 0, s.charged === 'bomb');
-    this.drawTool(ctx, 'rainbow', 48, worldH - 148, 34, 'royal', s.rainbow, s.canRainbow && s.rainbow > 0, s.charged === 'rainbow');
+    this.drawTool(ctx, 'bomb', 48, worldH - 232, 34, s.bomb, s.canBomb && s.bomb > 0, s.charged === 'bomb');
+    this.drawTool(ctx, 'rainbow', 48, worldH - 148, 34, s.rainbow, s.canRainbow && s.rainbow > 0, s.charged === 'rainbow');
 
     // swap button + the next-bubble tap zone beside the launcher
     const sx = 596 - 78;
@@ -1117,35 +1245,54 @@ export class CanvasUi {
     const sp = this.spring('swap');
     ctx.translate(sx, sy);
     ctx.scale(sp.value, sp.value);
+    // skirt + soft shadow
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.5)';
-    ctx.shadowBlur = 12;
-    ctx.shadowOffsetY = 5;
-    ctx.fillStyle = '#140c2c';
+    ctx.shadowColor = 'rgba(2, 1, 8, 0.55)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = '#0D0820';
     ctx.beginPath();
-    ctx.arc(0, 3, 32, 0, TAU);
+    ctx.arc(0, 2.5, 32, 0, TAU);
     ctx.fill();
     ctx.restore();
+    // velvet plum-glass disc
     const g = ctx.createLinearGradient(0, -32, 0, 32);
-    g.addColorStop(0, '#4c3884');
-    g.addColorStop(0.55, '#2d1f58');
-    g.addColorStop(1, '#180f34');
+    g.addColorStop(0, '#3E2A72');
+    g.addColorStop(0.45, '#241648');
+    g.addColorStop(1, '#120B28');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(0, 0, 32, 0, TAU);
     ctx.fill();
-    ctx.lineWidth = 2.2;
-    ctx.strokeStyle = 'rgba(255,226,180,0.5)';
+    const gl = ctx.createLinearGradient(0, -32, 0, 0);
+    gl.addColorStop(0, 'rgba(251, 240, 210, 0.20)');
+    gl.addColorStop(1, 'rgba(251, 240, 210, 0)');
+    ctx.fillStyle = gl;
     ctx.beginPath();
-    ctx.arc(0, 0, 30.8, 0, TAU);
+    ctx.ellipse(0, -13.5, 21, 13, 0, 0, TAU);
+    ctx.fill();
+    // hairline champagne-gold ring + inner hairline
+    const ring = ctx.createLinearGradient(0, -32, 0, 32);
+    ring.addColorStop(0, 'rgba(251, 240, 210, 0.8)');
+    ring.addColorStop(0.5, 'rgba(230, 197, 126, 0.5)');
+    ring.addColorStop(1, 'rgba(161, 120, 52, 0.55)');
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = ring;
+    ctx.beginPath();
+    ctx.arc(0, 0, 31.2, 0, TAU);
     ctx.stroke();
-    this.iconSwap(ctx, 0, 0, 26, '#ffd9a1');
+    ctx.lineWidth = 0.9;
+    ctx.strokeStyle = 'rgba(251, 240, 210, 0.10)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 28, 0, TAU);
+    ctx.stroke();
+    this.iconSwap(ctx, 0, 0, 25, '#F3D58E');
     if (this.swapPulseT < 0.45) {
       const k = 1 - this.swapPulseT / 0.45;
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = `rgba(255,226,170,${0.85 * k})`;
+      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = `rgba(251, 240, 210, ${0.8 * k})`;
       ctx.beginPath();
-      ctx.arc(0, 0, 32 + (1 - k) * 24, 0, TAU);
+      ctx.arc(0, 0, 32 + (1 - k) * 22, 0, TAU);
       ctx.stroke();
     }
     ctx.restore();
@@ -1157,7 +1304,6 @@ export class CanvasUi {
     cx: number,
     cy: number,
     r: number,
-    charId: CharId,
     count: number,
     usable: boolean,
     loaded: boolean,
@@ -1165,83 +1311,99 @@ export class CanvasUi {
     this.hits.push({ id, kind: 'circle', x: cx, y: cy, w: 0, h: 0, r: r + 6 });
     const sp = this.spring(id);
     const dim = count <= 0 || !usable;
-    const breathe = usable && !loaded ? 1 + 0.025 * Math.sin(this.time * 3.4) : 1;
+    const breathe = usable && !loaded ? 1 + 0.02 * Math.sin(this.time * 3.4) : 1;
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(sp.value * breathe, sp.value * breathe);
-    ctx.globalAlpha *= dim ? 0.42 : 1;
+    ctx.globalAlpha *= dim ? 0.45 : 1;
+
+    // skirt + soft shadow
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.55)';
+    ctx.shadowColor = 'rgba(2, 1, 8, 0.55)';
     ctx.shadowBlur = 16;
     ctx.shadowOffsetY = 7;
-    ctx.fillStyle = '#120a28';
+    ctx.fillStyle = '#0D0820';
     ctx.beginPath();
-    ctx.arc(0, 4, r, 0, TAU);
+    ctx.arc(0, 3.5, r, 0, TAU);
     ctx.fill();
     ctx.restore();
+
+    // velvet plum-glass body
     const g = ctx.createLinearGradient(0, -r, 0, r);
-    g.addColorStop(0, '#4a3680');
-    g.addColorStop(0.55, '#2d1f56');
-    g.addColorStop(1, '#1a1136');
+    g.addColorStop(0, '#3E2A72');
+    g.addColorStop(0.45, '#241648');
+    g.addColorStop(1, '#120B28');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, TAU);
     ctx.fill();
-
-    // character portrait inside the button
-    if (id === 'rainbow') {
-      // sparkling rainbow halo behind the Royal Couple
-      ctx.save();
-      ctx.lineWidth = 4;
-      for (let i = 0; i < 6; i++) {
-        const a0 = this.time * 1.4 + (i / 6) * TAU;
-        ctx.strokeStyle = ['#ff8cc8', '#ffd479', '#9bf0a0', '#7ad8ff', '#b598ff', '#ff9f7a'][i];
-        ctx.globalAlpha = 0.85;
-        ctx.beginPath();
-        ctx.arc(0, 0, r - 4, a0, a0 + TAU / 6 - 0.28);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-    this.char(ctx, charId, 0, 1, r * 1.62);
-    if (id === 'bomb') {
-      const pulse = 0.6 + 0.4 * Math.abs(Math.sin(this.time * 6));
-      ctx.save();
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = `rgba(255,170,90,${0.75 * pulse})`;
-      ctx.shadowColor = 'rgba(255,150,70,0.9)';
-      ctx.shadowBlur = 12;
-      ctx.beginPath();
-      ctx.arc(0, 0, r - 2.5, 0, TAU);
-      ctx.stroke();
-      ctx.restore();
-    }
-    ctx.lineWidth = 2.8;
-    ctx.strokeStyle = loaded ? 'rgba(150,238,255,0.95)' : id === 'rainbow' ? 'rgba(190,170,255,0.75)' : 'rgba(255,190,120,0.7)';
+    const gl = ctx.createLinearGradient(0, -r, 0, 0);
+    gl.addColorStop(0, 'rgba(251, 240, 210, 0.22)');
+    gl.addColorStop(1, 'rgba(251, 240, 210, 0)');
+    ctx.fillStyle = gl;
     ctx.beginPath();
-    ctx.arc(0, 0, r - 1.5, 0, TAU);
+    ctx.ellipse(0, -r * 0.42, r * 0.64, r * 0.38, 0, 0, TAU);
+    ctx.fill();
+
+    // the clean classic special orb (no characters inside the bubble buttons)
+    if (id === 'bomb') {
+      drawBombOrb(ctx, 0, r * 0.18, r * 0.6, this.time, 1);
+    } else {
+      drawRainbowOrb(ctx, 0, 0, r * 0.66, this.time, 1);
+    }
+
+    // hairline champagne-gold double ring
+    const ring = ctx.createLinearGradient(0, -r, 0, r);
+    ring.addColorStop(0, loaded ? 'rgba(251, 240, 210, 0.95)' : 'rgba(251, 240, 210, 0.78)');
+    ring.addColorStop(0.5, 'rgba(230, 197, 126, 0.5)');
+    ring.addColorStop(1, 'rgba(161, 120, 52, 0.55)');
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = ring;
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 1, 0, TAU);
+    ctx.stroke();
+    ctx.lineWidth = 0.9;
+    ctx.strokeStyle = 'rgba(251, 240, 210, 0.12)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 4.5, 0, TAU);
     ctx.stroke();
 
-    // count badge
-    const bx = r * 0.74;
-    const by = r * 0.74;
+    // count badge: a small brushed-gold pin
+    const bx = r * 0.72;
+    const by = r * 0.72;
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowColor = 'rgba(2, 1, 8, 0.55)';
     ctx.shadowBlur = 6;
     ctx.shadowOffsetY = 2;
     roundRect(ctx, bx - 16, by - 12, 32, 24, 12);
-    ctx.fillStyle = count > 0 ? '#ffd479' : '#6b6288';
+    if (count > 0) {
+      const bg = ctx.createLinearGradient(0, by - 12, 0, by + 12);
+      bg.addColorStop(0, '#FBF0D2');
+      bg.addColorStop(0.55, '#E6C57E');
+      bg.addColorStop(1, '#C49B55');
+      ctx.fillStyle = bg;
+    } else {
+      ctx.fillStyle = '#3A2E5E';
+    }
     ctx.fill();
     ctx.restore();
-    this.label(ctx, String(count), bx, by + 0.5, 16, 900, count > 0 ? '#2a1400' : '#e4ddf5', 'center');
+    roundRect(ctx, bx - 16, by - 12, 32, 24, 12);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = count > 0 ? 'rgba(31, 17, 51, 0.45)' : 'rgba(251, 246, 236, 0.16)';
+    ctx.stroke();
+    this.label(ctx, String(count), bx, by + 0.5, 15, 900, count > 0 ? LUXE.plumInk : 'rgba(251, 246, 236, 0.65)', 'center');
 
-    if (loaded) {
-      const pulse = 0.5 + 0.5 * Math.abs(Math.sin(this.time * 5));
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = `rgba(150,238,255,${0.4 + 0.5 * pulse})`;
+    if (usable && count > 0) {
+      const pulse = loaded ? 0.5 + 0.5 * Math.abs(Math.sin(this.time * 5)) : 0.55 + 0.35 * Math.abs(Math.sin(this.time * 4));
+      ctx.save();
+      ctx.shadowColor = 'rgba(243, 213, 142, 0.9)';
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = loaded ? 2.8 : 1.8;
+      ctx.strokeStyle = `rgba(251, 240, 210, ${loaded ? 0.4 + 0.5 * pulse : 0.22 * pulse})`;
       ctx.beginPath();
       ctx.arc(0, 0, r + 6, 0, TAU);
       ctx.stroke();
+      ctx.restore();
     }
     ctx.restore();
   }
@@ -1262,24 +1424,32 @@ export class CanvasUi {
     ctx.scale(0.72 + 0.28 * k, 0.72 + 0.28 * k);
     ctx.translate(-360, -(y + h / 2));
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.6)';
-    ctx.shadowBlur = 28;
-    ctx.shadowOffsetY = 12;
+    ctx.shadowColor = 'rgba(2, 1, 8, 0.62)';
+    ctx.shadowBlur = 30;
+    ctx.shadowOffsetY = 14;
     const g = ctx.createLinearGradient(0, y, 0, y + h);
-    g.addColorStop(0, 'rgba(60, 42, 110, 0.97)');
-    g.addColorStop(1, 'rgba(20, 12, 44, 0.97)');
+    g.addColorStop(0, 'rgba(40, 26, 76, 0.96)');
+    g.addColorStop(1, 'rgba(14, 9, 30, 0.97)');
     roundRect(ctx, x, y, w, h, 28);
     ctx.fillStyle = g;
     ctx.fill();
     ctx.restore();
-    roundRect(ctx, x, y, w, h, 28);
-    ctx.lineWidth = 2.4;
-    ctx.strokeStyle = 'rgba(255,226,180,0.5)';
+    roundRect(ctx, x + 0.7, y + 0.7, w - 1.4, h - 1.4, 27.5);
+    ctx.lineWidth = 1.5;
+    const rim = ctx.createLinearGradient(0, y, 0, y + h);
+    rim.addColorStop(0, 'rgba(251, 240, 210, 0.85)');
+    rim.addColorStop(0.5, 'rgba(230, 197, 126, 0.42)');
+    rim.addColorStop(1, 'rgba(196, 155, 85, 0.42)');
+    ctx.strokeStyle = rim;
+    ctx.stroke();
+    roundRect(ctx, x + 5, y + 5, w - 10, h - 10, 23);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(251, 240, 210, 0.08)';
     ctx.stroke();
     const tk = easeOutCubic(clamp01((this.enterT - 0.06) / 0.3));
-    this.label(ctx, b.title, 360, y + 42 - (1 - tk) * 12, 34, 800, '#b6ffd8', 'center', tk, 'rgba(10,30,20,0.5)');
+    this.label(ctx, b.title, 360, y + 42 - (1 - tk) * 12, 34, 800, C.gold1, 'center', tk, 'rgba(20, 10, 4, 0.6)');
     const bk = easeOutCubic(clamp01((this.enterT - 0.16) / 0.3));
-    this.label(ctx, b.body, 360, y + 84 - (1 - bk) * 10, 24, 700, C.gold1, 'center', bk);
+    this.label(ctx, b.body, 360, y + 84 - (1 - bk) * 10, 24, 700, C.text, 'center', bk);
     ctx.restore();
   }
 
@@ -1299,30 +1469,39 @@ export class CanvasUi {
     ctx.globalAlpha = clamp01(this.toastT / 0.12) * outK;
     ctx.translate(360, y + (1 - inK) * 18);
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowColor = 'rgba(2, 1, 8, 0.55)';
     ctx.shadowBlur = 16;
     ctx.shadowOffsetY = 6;
     roundRect(ctx, -w / 2, -24, w, 48, 24);
-    ctx.fillStyle = 'rgba(14, 8, 30, 0.9)';
+    ctx.fillStyle = 'rgba(16, 10, 34, 0.9)';
     ctx.fill();
     ctx.restore();
     roundRect(ctx, -w / 2, -24, w, 48, 24);
-    ctx.lineWidth = 1.8;
-    ctx.strokeStyle = 'rgba(255,226,180,0.3)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(230, 197, 126, 0.42)';
     ctx.stroke();
-    this.label(ctx, toast.text, 0, 1, 21, 700, '#ffeecb', 'center');
+    this.label(ctx, toast.text, 0, 1, 21, 700, C.text, 'center');
     ctx.restore();
   }
 
   /* ------------------------------------------------------------------ menu */
 
   private drawMenu(ctx: CanvasRenderingContext2D, s: UiState, H: number): void {
+    // The renderer leaves the board off in the menu, so the midnight velvet
+    // backdrop and its drifting gold motes shine straight through. Only a soft
+    // legibility veil and a warm champagne halo sit behind the content.
     const sc = ctx.createLinearGradient(0, 0, 0, H);
-    sc.addColorStop(0, 'rgba(26, 15, 58, 0.90)');
-    sc.addColorStop(0.55, 'rgba(15, 9, 36, 0.93)');
-    sc.addColorStop(1, 'rgba(8, 4, 18, 0.96)');
+    sc.addColorStop(0, 'rgba(8, 4, 20, 0.46)');
+    sc.addColorStop(0.42, 'rgba(8, 4, 20, 0.10)');
+    sc.addColorStop(1, 'rgba(6, 3, 16, 0.56)');
     ctx.fillStyle = sc;
     ctx.fillRect(0, 0, 720, H);
+    const halo = ctx.createRadialGradient(360, this.safeTop + 150, 12, 360, this.safeTop + 150, 340);
+    halo.addColorStop(0, 'rgba(243, 213, 142, 0.14)');
+    halo.addColorStop(0.5, 'rgba(120, 78, 180, 0.08)');
+    halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, this.safeTop, 720, 480);
 
     const top = this.safeTop;
     const enter = (i: number, back = false) => {
@@ -1392,7 +1571,7 @@ export class CanvasUi {
     if (hasCont) place('continue', contH);
     place('about', aboutH);
 
-    // ---- logo block
+    // ---- logo block: ivory-rose · champagne gold · ivory-lilac
     {
       const e = enter(1, true);
       const ly = pos.logo;
@@ -1403,10 +1582,10 @@ export class CanvasUi {
       ctx.scale(e.sc, e.sc);
       ctx.translate(-360, -(ly + 54));
       // KOMI & MOMO
-      const parts: Array<[string, string, string]> = [
-        ['KOMI', '#ffd0e6', 'rgba(255,120,190,0.55)'],
-        [' & ', '#f6c667', 'rgba(246,192,90,0.45)'],
-        ['MOMO', '#cde4ff', 'rgba(110,170,255,0.5)'],
+      const parts: Array<[string, string, string, string]> = [
+        ['KOMI', '#FBE8EE', '#E4AEBF', 'rgba(243, 213, 142, 0.30)'],
+        [' & ', '#F3D58E', '#C49B55', 'rgba(243, 213, 142, 0.45)'],
+        ['MOMO', '#F1ECFA', '#C2B0E8', 'rgba(230, 197, 126, 0.30)'],
       ];
       ctx.save();
       ctx.font = `900 76px ${FONT}`;
@@ -1415,26 +1594,52 @@ export class CanvasUi {
       const widths = parts.map(([str]) => ctx.measureText(str).width);
       const totalW = widths.reduce((a, b) => a + b, 0);
       let px = 360 - totalW / 2;
-      parts.forEach(([str, col, glow], i) => {
+      parts.forEach(([str, colLight, colDeep, glow], i) => {
         ctx.save();
-        ctx.lineWidth = 12;
+        ctx.lineWidth = 10;
         ctx.lineJoin = 'round';
-        ctx.strokeStyle = 'rgba(10,5,24,0.72)';
+        ctx.strokeStyle = 'rgba(8, 4, 20, 0.74)';
         ctx.strokeText(str, px, ly + 52);
         ctx.shadowColor = glow;
-        ctx.shadowBlur = 26;
-        const grad = ctx.createLinearGradient(0, ly + 16, 0, ly + 90);
-        grad.addColorStop(0, '#ffffff');
-        grad.addColorStop(0.45, col);
-        grad.addColorStop(1, col);
+        ctx.shadowBlur = 18;
+        const grad = ctx.createLinearGradient(0, ly + 14, 0, ly + 90);
+        grad.addColorStop(0, '#FFFCF5');
+        grad.addColorStop(0.42, colLight);
+        grad.addColorStop(1, colDeep);
         ctx.fillStyle = grad;
         ctx.fillText(str, px, ly + 52);
         ctx.restore();
         px += widths[i];
       });
       ctx.restore();
-      // BUBBLE SHOOTER / 버블 슈터
-      this.spaced(ctx, t(s.lang, 'title').toUpperCase(), 360, ly + 112, 24, 800, C.gold2, 5);
+      // BUBBLE SHOOTER / 버블 슈터 with art-deco hairline flourishes
+      const titleStr = t(s.lang, 'title').toUpperCase();
+      this.spaced(ctx, titleStr, 360, ly + 112, 24, 800, C.gold2, 5);
+      let tW = 0;
+      ctx.save();
+      ctx.font = `800 24px ${FONT}`;
+      for (const ch of titleStr) tW += ctx.measureText(ch).width + 5;
+      ctx.restore();
+      tW -= 5;
+      for (const dir of [-1, 1]) {
+        const x0 = 360 + dir * (tW / 2 + 18);
+        const x1 = 360 + dir * Math.min(320, tW / 2 + 138);
+        const lg = ctx.createLinearGradient(x0, 0, x1, 0);
+        lg.addColorStop(0, 'rgba(230, 197, 126, 0.78)');
+        lg.addColorStop(1, 'rgba(230, 197, 126, 0)');
+        ctx.strokeStyle = lg;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(x0, ly + 112);
+        ctx.lineTo(x1, ly + 112);
+        ctx.stroke();
+        ctx.save();
+        ctx.translate(x0, ly + 112);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = 'rgba(243, 213, 142, 0.88)';
+        ctx.fillRect(-2.5, -2.5, 5, 5);
+        ctx.restore();
+      }
       // tagline
       const tag = this.wrap(ctx, t(s.lang, 'tagline'), 600, 21, 500);
       tag.forEach((line, i) => this.label(ctx, line, 360, ly + 148 + i * 27, 21, 500, C.muted, 'center'));
@@ -1447,7 +1652,7 @@ export class CanvasUi {
         const bob = Math.sin(this.time * 2.2 + i * 0.55) * 5;
         const sz = 62 + Math.sin(this.time * 2.2 + i * 0.55) * 2;
         ctx.save();
-        ctx.fillStyle = 'rgba(4,2,12,0.35)';
+        ctx.fillStyle = 'rgba(2, 1, 8, 0.45)';
         ctx.beginPath();
         ctx.ellipse(x0 + i * step, bobY + 34, 24, 6, 0, 0, TAU);
         ctx.fill();
@@ -1457,41 +1662,46 @@ export class CanvasUi {
       ctx.restore();
     }
 
-    // ---- how-to card
+    // ---- how-to card: dark velvet glass with gold number medallions
     {
       const e = enter(2);
       const hy = pos.howto;
       ctx.save();
       ctx.globalAlpha = e.a;
       ctx.translate(0, e.dy);
-      this.chip(ctx, { x: 36, y: hy, w: 648, h: howtoH }, 22, 'rgba(255,255,255,0.055)', 'rgba(255,255,255,0.09)');
+      this.chip(ctx, { x: 36, y: hy, w: 648, h: howtoH }, 22, 'rgba(22, 14, 42, 0.62)', 'rgba(230, 197, 126, 0.34)');
       let ry = hy + 20;
       howtoRows.forEach((lines, i) => {
         const cy = ry + 13;
         const g = ctx.createLinearGradient(0, cy - 13, 0, cy + 13);
-        g.addColorStop(0, '#ffe9b0');
-        g.addColorStop(1, '#c98f2c');
+        g.addColorStop(0, '#FBF0D2');
+        g.addColorStop(0.55, '#E6C57E');
+        g.addColorStop(1, '#B4883F');
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.arc(70, cy, 13, 0, TAU);
         ctx.fill();
-        this.label(ctx, String(i + 1), 70, cy + 1, 16, 900, '#3a1d00', 'center');
-        lines.forEach((line, li) => this.label(ctx, line, 96, ry + 13 + li * 27, 19.5, 500, '#ded6f5'));
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(31, 17, 51, 0.45)';
+        ctx.stroke();
+        this.label(ctx, String(i + 1), 70, cy + 1, 16, 900, LUXE.plumInk, 'center');
+        lines.forEach((line, li) => this.label(ctx, line, 96, ry + 13 + li * 27, 19.5, 500, 'rgba(251, 246, 236, 0.86)'));
         ry += lines.length * 27 + 12;
       });
       ctx.restore();
     }
 
-    // ---- the 20-stage road
+    // ---- the 20-stage road on a thin velvet-glass rail
     {
       const e = enter(3);
       const ry = pos.road;
       ctx.save();
       ctx.globalAlpha = e.a;
       ctx.translate(0, e.dy);
-      const n = s.totalStars > 0 || this.sprites ? 20 : 20;
+      this.chip(ctx, { x: 24, y: ry - 4, w: 672, h: 36 }, 18, 'rgba(22, 14, 42, 0.55)', 'rgba(230, 197, 126, 0.20)');
+      const n = 20;
       const gapT = 4;
-      const totalW = 648;
+      const totalW = 624;
       const tickW = (totalW - (n - 1) * gapT) / n;
       for (let i = 0; i < n; i++) {
         const st = s.stars[i] ?? 0;
@@ -1501,30 +1711,28 @@ export class CanvasUi {
         const yTop = ry + 14 - h / 2;
         ctx.save();
         if (now) {
-          ctx.shadowColor = 'rgba(150,235,255,0.95)';
-          ctx.shadowBlur = 12;
-          ctx.fillStyle = '#9bf0ff';
+          ctx.shadowColor = 'rgba(243, 213, 142, 0.9)';
+          ctx.shadowBlur = 10;
+          ctx.fillStyle = '#FBF0D2';
         } else if (st > 0) {
           const gg = ctx.createLinearGradient(0, yTop, 0, yTop + h);
           if (st >= 3) {
-            gg.addColorStop(0, '#fff8da');
-            gg.addColorStop(1, '#ffc94a');
-            ctx.shadowColor = 'rgba(255,200,90,0.8)';
-            ctx.shadowBlur = 8;
+            gg.addColorStop(0, '#FBF0D2');
+            gg.addColorStop(1, '#E6C57E');
           } else {
-            gg.addColorStop(0, '#ffe6a4');
-            gg.addColorStop(1, '#eaa93a');
+            gg.addColorStop(0, '#D8AE5F');
+            gg.addColorStop(1, '#A67E3E');
           }
           ctx.fillStyle = gg;
         } else {
-          ctx.fillStyle = 'rgba(255,255,255,0.14)';
+          ctx.fillStyle = 'rgba(251, 246, 236, 0.14)';
         }
         roundRect(ctx, x, yTop, tickW, h, h / 2);
         ctx.fill();
         ctx.restore();
       }
-      this.iconStar(ctx, 36 + totalW - 4, ry + 2, 9, '#ffd479');
-      this.spaced(ctx, t(s.lang, 'roadCaption'), 360, ry + 46, 15, 700, 'rgba(182,174,210,0.85)', 1.6);
+      this.iconStar(ctx, 672, ry + 14, 8, '#F3D58E');
+      this.spaced(ctx, t(s.lang, 'roadCaption'), 360, ry + 48, 14, 700, C.muted, 1.6);
       ctx.restore();
     }
 
@@ -1535,20 +1743,28 @@ export class CanvasUi {
       ctx.save();
       ctx.globalAlpha = e.a;
       ctx.translate(0, e.dy);
-      const groups: Array<[string, string, string]> = [
-        [t(s.lang, 'best'), this.num(s.best), C.gold1],
-        [t(s.lang, 'starsTotal'), this.num(s.totalStars), '#ffcf5c'],
-        [t(s.lang, 'stamps'), this.num(s.stamps), C.gold1],
+      // hairline column dividers
+      ctx.fillStyle = 'rgba(230, 197, 126, 0.16)';
+      for (const x of [270, 450]) {
+        ctx.beginPath();
+        ctx.ellipse(x, sy + 22, 0.8, 17, 0, 0, TAU);
+        ctx.fill();
+      }
+      const groups: Array<[string, string]> = [
+        [t(s.lang, 'best'), this.num(s.best)],
+        [t(s.lang, 'starsTotal'), this.num(s.totalStars)],
+        [t(s.lang, 'stamps'), this.num(s.stamps)],
       ];
       const centers = [180, 360, 540];
-      groups.forEach(([lab, val, col], i) => {
+      groups.forEach(([lab, val], i) => {
         this.spaced(ctx, lab, centers[i], sy + 9, 14, 800, C.muted, 1.4);
-        this.label(ctx, val, centers[i], sy + 33, 24, 800, col, 'center');
+        this.goldLabel(ctx, val, centers[i], sy + 33, 24, 800, 'center');
       });
       ctx.restore();
     }
 
-    // ---- character collection peek (the unlock ladder at a glance)
+    // ---- character collection: double-ring gold medallions for unlocked,
+    //      dark-velvet numbered medallions for locked slots
     {
       const e = enter(5);
       const cy0 = pos.collect;
@@ -1564,49 +1780,78 @@ export class CanvasUi {
         const u = UNLOCKS[i];
         const on = s.unlocked.includes(u.char);
         const cx = x0 + i * step;
-        ctx.save();
+        // soft warm halo behind an unlocked medallion
         if (on) {
-          ctx.shadowColor = 'rgba(255,200,90,0.55)';
-          ctx.shadowBlur = 10;
+          ctx.save();
+          ctx.shadowColor = 'rgba(243, 213, 142, 0.55)';
+          ctx.shadowBlur = 12;
+          ctx.fillStyle = '#1C1238';
+          ctx.beginPath();
+          ctx.arc(cx, cyc, 24.5, 0, TAU);
+          ctx.fill();
+          ctx.restore();
         }
+        // medallion body: velvet for both, warmer for unlocked
+        const body = ctx.createLinearGradient(0, cyc - 24, 0, cyc + 24);
+        if (on) {
+          body.addColorStop(0, '#40306F');
+          body.addColorStop(0.55, '#251848');
+          body.addColorStop(1, '#120C2A');
+        } else {
+          body.addColorStop(0, '#1E1538');
+          body.addColorStop(1, '#0C071E');
+        }
+        ctx.fillStyle = body;
         ctx.beginPath();
         ctx.arc(cx, cyc, 24, 0, TAU);
-        ctx.fillStyle = on ? 'rgba(60,42,110,0.9)' : 'rgba(255,255,255,0.06)';
         ctx.fill();
+        // portrait (unlocked) or dim silhouette + stage number (locked)
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cyc, 21.4, 0, TAU);
+        ctx.clip();
+        if (on) this.char(ctx, u.char, cx, cyc, 48);
+        else this.char(ctx, u.char, cx, cyc, 44, 0.16);
         ctx.restore();
+        if (!on) {
+          this.label(ctx, String(u.stage), cx, cyc + 1, 16, 800, 'rgba(251, 246, 236, 0.56)', 'center');
+        }
+        // rings
         ctx.save();
         if (on) {
+          const ring = ctx.createLinearGradient(0, cyc - 24, 0, cyc + 24);
+          ring.addColorStop(0, '#FBF0D2');
+          ring.addColorStop(0.5, '#E6C57E');
+          ring.addColorStop(1, '#B4883F');
+          ctx.strokeStyle = ring;
+          ctx.lineWidth = 2.4;
           ctx.beginPath();
-          ctx.arc(cx, cyc, 23, 0, TAU);
-          ctx.clip();
-          this.char(ctx, u.char, cx, cyc, 50);
+          ctx.arc(cx, cyc, 23.2, 0, TAU);
+          ctx.stroke();
+          // the second, hairline ring of the double-ring medallion
+          ctx.strokeStyle = 'rgba(251, 240, 210, 0.42)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(cx, cyc, 20.2, 0, TAU);
+          ctx.stroke();
         } else {
-          // locked: dim silhouette + stage number
-          ctx.globalAlpha *= 0.55;
+          ctx.strokeStyle = 'rgba(230, 197, 126, 0.22)';
+          ctx.lineWidth = 1.2;
           ctx.beginPath();
-          ctx.arc(cx, cyc, 22, 0, TAU);
-          ctx.clip();
-          this.char(ctx, u.char, cx, cyc, 46, 0.22);
-          ctx.restore();
-          ctx.save();
-          ctx.globalAlpha *= e.a * 0.8;
-          this.label(ctx, String(u.stage), cx, cyc + 1, 17, 900, 'rgba(214,202,245,0.85)', 'center');
+          ctx.arc(cx, cyc, 23.4, 0, TAU);
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(251, 240, 210, 0.06)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(cx, cyc, 20, 0, TAU);
+          ctx.stroke();
         }
         ctx.restore();
-        if (on) {
-          ctx.save();
-          ctx.lineWidth = 2.4;
-          ctx.strokeStyle = 'rgba(255,214,120,0.85)';
-          ctx.beginPath();
-          ctx.arc(cx, cyc, 23, 0, TAU);
-          ctx.stroke();
-          ctx.restore();
-        }
       }
       ctx.restore();
     }
 
-    // ---- wallet: coins + the two shop buttons
+    // ---- wallet: coins + the two shop buttons (classic Bomb & Rainbow orbs)
     {
       const e = enter(6);
       const wy = pos.wallet;
@@ -1614,9 +1859,9 @@ export class CanvasUi {
       ctx.globalAlpha = e.a;
       ctx.translate(0, e.dy);
       const coinR: Rect = { x: 132, y: wy + 4, w: 116, h: 48 };
-      this.chip(ctx, coinR, 24, 'rgba(255,214,120,0.12)', 'rgba(255,214,120,0.34)');
+      this.chip(ctx, coinR, 24, 'rgba(46, 32, 18, 0.72)', 'rgba(230, 197, 126, 0.46)');
       this.iconCoin(ctx, coinR.x + 24, wy + 28, 13);
-      this.label(ctx, this.num(s.coins), coinR.x + 44, wy + 29, 23, 800, C.gold1);
+      this.goldLabel(ctx, this.num(s.coins), coinR.x + 44, wy + 29, 23, 800, 'left');
 
       const bw = 172;
       const bh = 48;
@@ -1634,11 +1879,12 @@ export class CanvasUi {
         ctx.scale(sp.value, sp.value);
         ctx.translate(-(bx + bw / 2), -(wy + 28));
         ctx.globalAlpha *= can ? 1 : 0.5;
-        this.chip(ctx, r, 24, 'rgba(255,255,255,0.07)', 'rgba(255,226,180,0.28)');
-        this.char(ctx, kind === 'bomb' ? 'momoGolfer' : 'royal', bx + 26, wy + 28, 38);
-        this.label(ctx, String(count), bx + 50, wy + 29, 21, 800, C.gold1);
+        this.chip(ctx, r, 24, 'rgba(22, 14, 42, 0.7)', 'rgba(230, 197, 126, 0.32)');
+        if (kind === 'bomb') drawBombOrb(ctx, bx + 26, wy + 31, 13, this.time);
+        else drawRainbowOrb(ctx, bx + 26, wy + 28, 13, this.time);
+        this.goldLabel(ctx, String(count), bx + 50, wy + 29, 21, 800, 'left');
         this.iconCoin(ctx, bx + 104, wy + 28, 9);
-        this.label(ctx, String(price), bx + 118, wy + 29, 17, 800, '#ffcf5c');
+        this.label(ctx, String(price), bx + 118, wy + 29, 17, 800, '#F3D58E');
         ctx.restore();
       }
       ctx.restore();
@@ -1650,11 +1896,11 @@ export class CanvasUi {
       ctx.save();
       ctx.globalAlpha = e.a;
       ctx.translate(0, e.dy);
-      this.label(ctx, t(s.lang, 'shopHint'), 360, pos.hint + 12, 16, 500, 'rgba(182,174,210,0.85)', 'center');
+      this.label(ctx, t(s.lang, 'shopHint'), 360, pos.hint + 12, 16, 500, C.muted, 'center');
       ctx.restore();
     }
 
-    // ---- PLAY
+    // ---- PLAY: the satin champagne-gold hero button
     {
       const e = enter(8, true);
       ctx.save();
@@ -1673,7 +1919,7 @@ export class CanvasUi {
       ctx.restore();
     }
 
-    // ---- CONTINUE
+    // ---- CONTINUE: velvet plum-glass secondary button
     if (hasCont) {
       const e = enter(9);
       ctx.save();
@@ -1694,7 +1940,7 @@ export class CanvasUi {
       const e = enter(hasCont ? 10 : 9);
       ctx.save();
       ctx.globalAlpha = e.a;
-      this.label(ctx, t(s.lang, 'about'), 360, pos.about + 12, 15, 500, 'rgba(182,174,210,0.75)', 'center');
+      this.label(ctx, t(s.lang, 'about'), 360, pos.about + 12, 15, 500, 'rgba(251, 246, 236, 0.5)', 'center');
       ctx.restore();
     }
   }
@@ -1714,7 +1960,7 @@ export class CanvasUi {
     ctx.scale(0.84 + 0.16 * k, 0.84 + 0.16 * k);
     ctx.translate(-360, -(y + h / 2));
     this.panel(ctx, x, y, w, h);
-    this.label(ctx, t(s.lang, 'paused'), 360, y + 58, 40, 800, C.gold1, 'center', 1, 'rgba(30,14,0,0.55)');
+    this.goldLabel(ctx, t(s.lang, 'paused'), 360, y + 58, 40, 800, 'center');
     const bx = x + 50;
     const bw = w - 100;
     let by = y + 106;
@@ -1758,19 +2004,23 @@ export class CanvasUi {
     ctx.scale(0.84 + 0.16 * k, 0.84 + 0.16 * k);
     ctx.translate(-360, -(y + h / 2));
     this.panel(ctx, x, y, w, h);
-    this.label(ctx, t(s.lang, 'gameOver'), 360, y + 58, 40, 800, '#ffb3b8', 'center', 1, 'rgba(30,8,12,0.55)');
+    this.label(ctx, t(s.lang, 'gameOver'), 360, y + 58, 40, 800, '#F6CFD4', 'center', 1, 'rgba(30,8,12,0.55)');
     if (o?.record) {
       const pk = easeOutBack(clamp01((this.enterT - 0.12) / 0.34));
       ctx.save();
       ctx.translate(360, y + 112);
       ctx.scale(pk, pk);
       const g = ctx.createLinearGradient(0, -20, 0, 20);
-      g.addColorStop(0, '#ffe9a8');
-      g.addColorStop(1, '#f4bd57');
+      g.addColorStop(0, '#FDF3D6');
+      g.addColorStop(0.55, '#E6C57E');
+      g.addColorStop(1, '#C49B55');
       roundRect(ctx, -90, -20, 180, 40, 20);
       ctx.fillStyle = g;
       ctx.fill();
-      this.label(ctx, t(s.lang, 'newRecord'), 0, 1, 20, 900, '#2a1400', 'center');
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(31, 17, 51, 0.4)';
+      ctx.stroke();
+      this.label(ctx, t(s.lang, 'newRecord'), 0, 1, 20, 900, LUXE.plumInk, 'center');
       ctx.restore();
     }
     // stat grid
@@ -1783,12 +2033,19 @@ export class CanvasUi {
     stats.forEach(([lab, val], i) => {
       const bx = x + 50 + i * (bw + 12);
       ctx.save();
+      ctx.shadowColor = 'rgba(2, 1, 8, 0.4)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 3;
       roundRect(ctx, bx, y + 152, bw, 82, 18);
-      ctx.fillStyle = 'rgba(255,255,255,0.055)';
+      ctx.fillStyle = 'rgba(22, 14, 42, 0.62)';
       ctx.fill();
       ctx.restore();
+      roundRect(ctx, bx + 0.6, y + 152.6, bw - 1.2, 80.8, 17.4);
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(230, 197, 126, 0.30)';
+      ctx.stroke();
       this.label(ctx, lab, bx + bw / 2, y + 174, 15, 700, C.muted, 'center');
-      this.label(ctx, val, bx + bw / 2, y + 206, 26, 800, C.gold1, 'center');
+      this.goldLabel(ctx, val, bx + bw / 2, y + 206, 26, 800, 'center');
     });
     const bx = x + 50;
     const bwid = w - 100;
@@ -1850,35 +2107,28 @@ export class CanvasUi {
       const rx = x + 24;
       const rw = w - 48;
       const g = ctx.createLinearGradient(0, cy, 0, cy + reasonH);
-      g.addColorStop(0, 'rgba(122,255,206,0.17)');
-      g.addColorStop(1, 'rgba(70,190,150,0.08)');
+      g.addColorStop(0, 'rgba(230, 197, 126, 0.16)');
+      g.addColorStop(1, 'rgba(120, 86, 38, 0.08)');
       roundRect(ctx, rx, cy, rw, reasonH, 18);
       ctx.fillStyle = g;
       ctx.fill();
-      ctx.lineWidth = 1.8;
-      ctx.strokeStyle = 'rgba(150,255,205,0.36)';
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = 'rgba(230, 197, 126, 0.46)';
       ctx.stroke();
-      this.label(ctx, t(s.lang, 'reasonDone'), rx + 16, cy + 28, 15, 800, 'rgba(180,255,220,0.8)');
-      this.label(ctx, reasonFits, rx + rw - 16, cy + 29, 20, 700, '#eafff6', 'right');
-      this.label(ctx, t(s.lang, 'shotBonusLabel'), rx + 16, cy + 66, 15, 800, 'rgba(180,255,220,0.8)');
-      this.label(ctx, c.shotBonus, rx + rw - 16, cy + 67, 21, 800, C.gold1, 'right');
+      this.label(ctx, t(s.lang, 'reasonDone'), rx + 16, cy + 28, 15, 800, 'rgba(243, 213, 142, 0.82)');
+      this.label(ctx, reasonFits, rx + rw - 16, cy + 29, 20, 700, C.text, 'right');
+      this.label(ctx, t(s.lang, 'shotBonusLabel'), rx + 16, cy + 66, 15, 800, 'rgba(243, 213, 142, 0.82)');
+      this.goldLabel(ctx, c.shotBonus, rx + rw - 16, cy + 67, 21, 800, 'right');
       ctx.restore();
       cy += reasonH + 14;
     }
 
     // ---- title
-    this.label(
-      ctx,
-      c.title,
-      360,
-      cy + 26,
-      40,
-      900,
-      c.grand ? '#ffe9b0' : '#b6ffd8',
-      'center',
-      st(1),
-      c.grand ? 'rgba(70,36,0,0.6)' : 'rgba(6,30,20,0.6)',
-    );
+    if (c.grand) {
+      this.goldLabel(ctx, c.title, 360, cy + 26, 40, 900, 'center', st(1));
+    } else {
+      this.label(ctx, c.title, 360, cy + 26, 40, 900, C.text, 'center', st(1), 'rgba(12, 6, 24, 0.62)');
+    }
     cy += 50 + 10;
 
     // ---- grand badge
@@ -1889,19 +2139,22 @@ export class CanvasUi {
       ctx.scale(gk, gk);
       ctx.globalAlpha *= clamp01((this.enterT - 0.16) / 0.2);
       const g = ctx.createLinearGradient(0, -21, 0, 21);
-      g.addColorStop(0, '#fff3c4');
-      g.addColorStop(0.6, '#ffc94a');
-      g.addColorStop(1, '#eaa93a');
+      g.addColorStop(0, '#FDF3D6');
+      g.addColorStop(0.6, '#E6C57E');
+      g.addColorStop(1, '#C49B55');
       roundRect(ctx, -150, -21, 300, 42, 21);
       ctx.fillStyle = g;
       ctx.fill();
-      this.label(ctx, t(s.lang, 'grandClear'), 0, 1, 22, 900, '#3a1d00', 'center');
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(31, 17, 51, 0.4)';
+      ctx.stroke();
+      this.label(ctx, t(s.lang, 'grandClear'), 0, 1, 22, 900, LUXE.plumInk, 'center');
       ctx.restore();
       cy += 42 + 10;
     }
 
     // ---- stage line
-    this.label(ctx, c.stageLine, 360, cy + 12, 18, 700, 'rgba(206,196,236,0.85)', 'center', st(2));
+    this.label(ctx, c.stageLine, 360, cy + 12, 18, 700, 'rgba(251, 246, 236, 0.7)', 'center', st(2));
     cy += 26 + 8;
 
     // ---- NEW CHARACTER: the unlock this clear just handed out
@@ -1917,36 +2170,45 @@ export class CanvasUi {
       ctx.translate(-360, -(cy + uh / 2));
       const pulse = 0.6 + 0.4 * Math.abs(Math.sin(this.time * 3.6));
       const g = ctx.createLinearGradient(0, cy, 0, cy + uh);
-      g.addColorStop(0, 'rgba(255,214,120,0.26)');
-      g.addColorStop(1, 'rgba(255,170,90,0.10)');
+      g.addColorStop(0, 'rgba(230, 197, 126, 0.22)');
+      g.addColorStop(1, 'rgba(120, 86, 38, 0.08)');
       roundRect(ctx, ux, cy, uw, uh, 22);
       ctx.fillStyle = g;
       ctx.fill();
-      ctx.lineWidth = 2.4;
-      ctx.strokeStyle = `rgba(255,214,120,${0.5 + 0.4 * pulse})`;
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = `rgba(230, 197, 126, ${0.5 + 0.35 * pulse})`;
       ctx.stroke();
-      // portrait with a gold halo
+      // portrait with a gold double-ring medallion halo
       ctx.save();
-      ctx.shadowColor = 'rgba(255,200,90,0.9)';
+      ctx.shadowColor = 'rgba(243, 213, 142, 0.9)';
       ctx.shadowBlur = 18 * pulse;
       ctx.beginPath();
       ctx.arc(ux + 56, cy + uh / 2, 36, 0, TAU);
-      ctx.fillStyle = 'rgba(40,24,70,0.9)';
+      ctx.fillStyle = 'rgba(30, 18, 58, 0.92)';
       ctx.fill();
       ctx.restore();
       ctx.save();
       ctx.beginPath();
-      ctx.arc(ux + 56, cy + uh / 2, 35, 0, TAU);
+      ctx.arc(ux + 56, cy + uh / 2, 34, 0, TAU);
       ctx.clip();
       this.char(ctx, c.unlockedChar.char, ux + 56, cy + uh / 2, 76);
       ctx.restore();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(255,233,176,0.95)';
+      const ur = ctx.createLinearGradient(0, cy + uh / 2 - 36, 0, cy + uh / 2 + 36);
+      ur.addColorStop(0, '#FBF0D2');
+      ur.addColorStop(0.5, '#E6C57E');
+      ur.addColorStop(1, '#B4883F');
+      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = ur;
       ctx.beginPath();
       ctx.arc(ux + 56, cy + uh / 2, 36, 0, TAU);
       ctx.stroke();
-      this.spaced(ctx, t(s.lang, 'newUnlock'), ux + 110, cy + 30, 15, 800, '#ffe9b0', 1.4, 1, true);
-      this.label(ctx, this.fit(ctx, c.unlockedChar.name, uw - 130, 30, 900), ux + 110, cy + 64, 30, 900, '#fff3c4', 'left', 1, 'rgba(70,36,0,0.6)');
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(251, 240, 210, 0.4)';
+      ctx.beginPath();
+      ctx.arc(ux + 56, cy + uh / 2, 31.5, 0, TAU);
+      ctx.stroke();
+      this.spaced(ctx, t(s.lang, 'newUnlock'), ux + 110, cy + 30, 15, 800, C.gold1, 1.4, 1, true);
+      this.label(ctx, this.fit(ctx, c.unlockedChar.name, uw - 130, 30, 900), ux + 110, cy + 64, 30, 900, C.text, 'left', 1, 'rgba(12, 6, 24, 0.6)');
       ctx.restore();
       cy += uh + 10;
     }
@@ -1960,7 +2222,7 @@ export class CanvasUi {
       ctx.save();
       ctx.globalAlpha *= nk;
       ctx.translate(0, (1 - nk) * 14);
-      this.chip(ctx, { x: px, y: cy, w: pw, h: ph }, 30, 'rgba(16,10,36,0.78)', 'rgba(255,214,120,0.4)');
+      this.chip(ctx, { x: px, y: cy, w: pw, h: ph }, 30, 'rgba(16, 10, 34, 0.78)', 'rgba(230, 197, 126, 0.4)');
       // dashed gold ring around the teased portrait
       ctx.save();
       ctx.beginPath();
@@ -1971,13 +2233,13 @@ export class CanvasUi {
       ctx.save();
       ctx.setLineDash([6, 5]);
       ctx.lineDashOffset = -this.time * 14;
-      ctx.lineWidth = 2.6;
-      ctx.strokeStyle = 'rgba(255,214,120,0.9)';
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = 'rgba(243, 213, 142, 0.9)';
       ctx.beginPath();
       ctx.arc(px + 34, cy + ph / 2, 24, 0, TAU);
       ctx.stroke();
       ctx.restore();
-      this.label(ctx, t(s.lang, 'nextUnlockLabel'), px + 68, cy + 19, 14, 800, 'rgba(255,233,176,0.8)');
+      this.label(ctx, t(s.lang, 'nextUnlockLabel'), px + 68, cy + 19, 14, 800, 'rgba(243, 213, 142, 0.8)');
       const teaser = `${c.nextUnlock.name} · ${t(s.lang, 'stage')} ${c.nextUnlock.stage}`;
       this.label(ctx, this.fit(ctx, teaser, pw - 92, 22, 800), px + 68, cy + 40, 22, 800, C.gold1);
       ctx.restore();
@@ -1995,10 +2257,10 @@ export class CanvasUi {
         ctx.save();
         ctx.globalAlpha = 0.9;
         starPath(ctx, cx, sy, 36, 5);
-        ctx.fillStyle = 'rgba(255,255,255,0.11)';
+        ctx.fillStyle = 'rgba(251, 246, 236, 0.07)';
         ctx.fill();
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = 'rgba(230, 197, 126, 0.26)';
         ctx.stroke();
         ctx.restore();
         if (!lit) continue;
@@ -2018,7 +2280,7 @@ export class CanvasUi {
         if (rp < 1) {
           ctx.save();
           ctx.globalAlpha = (1 - rp) * 0.9;
-          ctx.strokeStyle = '#ffd479';
+          ctx.strokeStyle = '#F3D58E';
           ctx.lineWidth = 5 * (1 - rp) + 1;
           ctx.beginPath();
           ctx.arc(cx, sy, 22 + easeOutCubic(rp) * 74, 0, TAU);
@@ -2029,7 +2291,7 @@ export class CanvasUi {
         ctx.translate(cx, sy + drop);
         ctx.rotate(rot);
         ctx.scale(pop, pop);
-        this.iconStar(ctx, 0, 0, 40, c.grand ? '#ffe9b0' : '#ffd479', true);
+        this.iconStar(ctx, 0, 0, 40, c.grand ? '#FBF0D2' : '#F3D58E', true);
         ctx.restore();
         // "쾅!" word floating up
         if (a < 1) {
@@ -2064,10 +2326,14 @@ export class CanvasUi {
       stats.forEach(([lab, val], i) => {
         const bx = x + 24 + i * (bw + 10);
         roundRect(ctx, bx, cy, bw, 80, 16);
-        ctx.fillStyle = 'rgba(255,255,255,0.055)';
+        ctx.fillStyle = 'rgba(22, 14, 42, 0.60)';
         ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = 'rgba(230, 197, 126, 0.24)';
+        ctx.stroke();
         this.label(ctx, lab, bx + bw / 2, cy + 22, 14, 700, C.muted, 'center');
-        this.label(ctx, val, bx + bw / 2, cy + 54, this.fit(ctx, val, bw - 16, 24, 800) === val ? 24 : 19, 800, C.gold1, 'center');
+        const vs = this.fit(ctx, val, bw - 16, 24, 800) === val ? 24 : 19;
+        this.goldLabel(ctx, val, bx + bw / 2, cy + 54, vs, 800, 'center');
       });
       ctx.restore();
       cy += 80 + 12;
@@ -2079,20 +2345,20 @@ export class CanvasUi {
       ctx.save();
       ctx.globalAlpha *= a;
       roundRect(ctx, x + 24, cy, w - 48, rewardH, 16);
-      ctx.fillStyle = 'rgba(255,210,120,0.12)';
+      ctx.fillStyle = 'rgba(230, 197, 126, 0.10)';
       ctx.fill();
-      ctx.lineWidth = 1.6;
-      ctx.strokeStyle = 'rgba(255,214,120,0.3)';
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = 'rgba(230, 197, 126, 0.34)';
       ctx.stroke();
-      this.label(ctx, t(s.lang, 'rewardLabel'), 360, cy + 20, 15, 800, 'rgba(255,214,120,0.9)', 'center');
-      rewardLines.forEach((line, i) => this.label(ctx, line, 360, cy + 46 + i * 26, 19, 700, '#ffe9b0', 'center'));
+      this.label(ctx, t(s.lang, 'rewardLabel'), 360, cy + 20, 15, 800, 'rgba(243, 213, 142, 0.9)', 'center');
+      rewardLines.forEach((line, i) => this.label(ctx, line, 360, cy + 46 + i * 26, 19, 700, C.gold1, 'center'));
       ctx.restore();
       cy += rewardH + 10;
     }
 
     // ---- gauge text
     if (c.gauge) {
-      this.label(ctx, c.gauge, 360, cy + 13, 16, 700, '#cfe9ff', 'center', st(6));
+      this.label(ctx, c.gauge, 360, cy + 13, 16, 700, 'rgba(251, 246, 236, 0.62)', 'center', st(6));
       cy += 26 + 8;
     }
 
@@ -2118,7 +2384,11 @@ export class CanvasUi {
 
   private drawRotate(ctx: CanvasRenderingContext2D, s: UiState, H: number): void {
     ctx.save();
-    ctx.fillStyle = 'rgba(6,3,14,0.97)';
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, LUXE.bgAura);
+    bg.addColorStop(0.55, LUXE.bgMid);
+    bg.addColorStop(1, LUXE.bgEdge);
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, 720, H);
     ctx.strokeStyle = C.gold1;
     ctx.lineWidth = 7;
