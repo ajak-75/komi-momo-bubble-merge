@@ -7,11 +7,12 @@
  */
 
 import { BUBBLE_RADIUS, BUBBLE_DIAMETER, BOARD_WIDTH, cellX, cellY } from './core/hex';
-import { COLORS, MIN_VIEW_HEIGHT } from './core/config';
+import { CHARS, COLORS, MIN_VIEW_HEIGHT, type CharId } from './core/config';
 import { fitView } from './core/view';
 import type { BubbleShooter } from './core/game';
 import type { ColorId, Lang, Point, SpecialKind } from './core/types';
 import { t } from './i18n';
+import { CanvasUi, HUD_H, clamp01, easeInOutCubic, easeOutBack, easeOutCubic, type UiState } from './ui';
 
 interface Particle {
   x: number;
@@ -23,12 +24,14 @@ interface Particle {
   size: number;
   color: string;
   ring: boolean;
-  /** A star or a heart instead of a round spark. */
-  shape?: 'star' | 'heart';
+  /** A star, a heart or a speed streak instead of a round spark. */
+  shape?: 'star' | 'heart' | 'streak';
   spin: number;
   rot: number;
   /** Hearts and sparkles drift up instead of falling. */
   lift?: number;
+  /** Length of a motion-blur streak, in world units. */
+  len?: number;
 }
 
 interface Popup {
@@ -76,6 +79,24 @@ export class Renderer {
   /** Last time a heart was sent up, so they pop out in a little rhythm. */
   private lastHeart = 0;
 
+  /* ---- canvas UI + game-feel state ---- */
+  /** The whole visible UI (HUD, buttons, menus) is painted into this canvas. */
+  readonly ui = new CanvasUi();
+  private chars = new Map<CharId, HTMLImageElement>();
+  /** Top band reserved for the canvas HUD (world units, incl. the safe area). */
+  private hud = HUD_H;
+  private safeTop = 0;
+  /** Cannon recoil: kicked back along the barrel on every shot, springs home. */
+  private recoil = 0;
+  private recoilVel = 0;
+  /** Muzzle flash ring, 1 → 0. */
+  private muzzleFlash = 0;
+  /** Bubble swap arc: the two bubbles trade places over ~0.2s. */
+  private swapAnim: {
+    t: number;
+    from: { current: ColorId; next: ColorId; currentSpecial: SpecialKind | null; nextSpecial: SpecialKind | null };
+  } | null = null;
+
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     const ctx = canvas.getContext('2d', { alpha: false });
@@ -88,11 +109,12 @@ export class Renderer {
     return this.worldH;
   }
 
-  /** Preloads the six bubble sprites. Resolves when every one is decoded. */
+  /** Preloads the six bubble sprites and the ten character portraits. */
   async load(): Promise<void> {
     const entries = Object.values(COLORS);
-    await Promise.all(
-      entries.map(
+    const charEntries = Object.entries(CHARS) as Array<[CharId, string]>;
+    await Promise.all([
+      ...entries.map(
         (color) =>
           new Promise<void>((resolve) => {
             const img = new Image();
@@ -103,7 +125,19 @@ export class Renderer {
             this.sprites.set(color.id, img);
           }),
       ),
-    );
+      ...charEntries.map(
+        ([id, src]) =>
+          new Promise<void>((resolve) => {
+            const img = new Image();
+            img.decoding = 'async';
+            img.onload = () => resolve();
+            img.onerror = () => resolve();
+            img.src = src;
+            this.chars.set(id, img);
+          }),
+      ),
+    ]);
+    this.ui.attach({ char: (id) => this.chars.get(id), bubble: (id) => this.sprites.get(id) });
   }
 
   resize(): number {
@@ -113,19 +147,143 @@ export class Renderer {
     this.dpr = Math.min(3, window.devicePixelRatio || 1);
     this.canvas.width = Math.round(cssW * this.dpr);
     this.canvas.height = Math.round(cssH * this.dpr);
-    const fit = fitView(this.canvas.width / this.dpr, this.canvas.height / this.dpr, this.dpr);
-    this.scale = fit.scale;
-    this.offsetX = fit.offsetX;
-    this.worldH = Math.max(MIN_VIEW_HEIGHT, fit.worldH);
-    return this.worldH;
+    const minWorld = MIN_VIEW_HEIGHT + HUD_H;
+    const fit = fitView(cssW, cssH, this.dpr);
+    let scale = fit.scale;
+    let offsetX = fit.offsetX;
+    let worldH = fit.worldH;
+    if (worldH < minWorld) {
+      // A short window: the playfield keeps its floor, the HUD band sits on top.
+      scale = (cssH * this.dpr) / minWorld;
+      offsetX = Math.max(0, (cssW * this.dpr - BOARD_WIDTH * scale) / 2);
+      worldH = minWorld;
+    }
+    this.scale = scale;
+    this.offsetX = offsetX;
+    this.worldH = worldH;
+    this.safeTop = this.readSafeTop();
+    this.hud = HUD_H + this.safeTop;
+    this.ui.setSafeTop(this.safeTop);
+    this.ui.setLandscape(cssW > cssH * 1.25 && cssH < 520);
+    return this.worldH - this.hud;
   }
 
-  /** Screen (client) point → world point. */
+  /** The notch / status-bar inset the page exposes as --safe-top, in world units. */
+  private readSafeTop(): number {
+    try {
+      const raw = getComputedStyle(document.documentElement).getPropertyValue('--safe-top');
+      const px = parseFloat(raw) || 0;
+      return (px * this.dpr) / this.scale;
+    } catch {
+      return 0;
+    }
+  }
+
+  /** Height of the HUD band in world units (canvas coordinates start below it). */
+  get hudHeight(): number {
+    return this.hud;
+  }
+
+  /** Screen (client) point → canvas-world point (y = 0 at the top of the canvas). */
   toWorld(clientX: number, clientY: number): Point {
     const rect = this.canvas.getBoundingClientRect();
     const x = ((clientX - rect.left) * this.dpr - this.offsetX) / this.scale;
     const y = ((clientY - rect.top) * this.dpr) / this.scale;
     return { x, y };
+  }
+
+  /** Screen (client) point → playfield point (the game's own coordinate space). */
+  toGame(clientX: number, clientY: number): Point {
+    const p = this.toWorld(clientX, clientY);
+    return { x: p.x, y: p.y - this.hud };
+  }
+
+  /** Canvas-world point → client (CSS px) point, for automated tap tests. */
+  toClient(x: number, y: number): Point {
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: rect.left + (x * this.scale + this.offsetX) / this.dpr, y: rect.top + (y * this.scale) / this.dpr };
+  }
+
+  /* --------------------------------------------------------- game feel FX */
+
+  /** The barrel kicks back and the muzzle flashes when a bubble is launched. */
+  kickShoot(): void {
+    this.recoilVel = 16;
+    this.muzzleFlash = 1;
+  }
+
+  /** Start the swap arc; `from` holds the colours before the swap took effect. */
+  startSwap(from: {
+    current: ColorId;
+    next: ColorId;
+    currentSpecial: SpecialKind | null;
+    nextSpecial: SpecialKind | null;
+  }): void {
+    this.swapAnim = { t: 0, from };
+  }
+
+  /** A wall knock: a little ring + sparks where the bubble hit, and a micro shake. */
+  bounceFx(x: number, y: number, side: 'wall' | 'ceiling' = 'wall'): void {
+    this.particles.push({
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      life: 0.26,
+      max: 0.26,
+      size: 26,
+      color: '#fff3d6',
+      ring: true,
+      spin: 0,
+      rot: 0,
+    });
+    for (let i = 0; i < 5; i++) {
+      const a = (side === 'wall' ? (x < BOARD_WIDTH / 2 ? 0.6 : Math.PI - 0.6) : Math.PI / 2) + (Math.random() - 0.5) * 2.2;
+      const speed = 140 + Math.random() * 220;
+      const life = 0.22 + Math.random() * 0.2;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed,
+        life,
+        max: life,
+        size: 4 + Math.random() * 4,
+        color: '#ffe9c4',
+        ring: false,
+        shape: 'streak',
+        len: 26 + Math.random() * 22,
+        spin: 0,
+        rot: a,
+        lift: 0,
+      });
+    }
+    this.shake(1.8);
+  }
+
+  /** Luminous speed streaks thrown out by a pop. */
+  streaks(x: number, y: number, color: string, count = 8, power = 1): void {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const speed = (280 + Math.random() * 380) * power;
+      const life = 0.24 + Math.random() * 0.2;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed,
+        life,
+        max: life,
+        size: 4 + Math.random() * 5 * power,
+        color,
+        ring: false,
+        shape: 'streak',
+        len: 34 + Math.random() * 34 * power,
+        spin: 0,
+        rot: a,
+        lift: 420,
+      });
+    }
   }
 
   burst(x: number, y: number, color: string, count = 12, power = 1): void {
@@ -165,6 +323,25 @@ export class Renderer {
   popup(x: number, y: number, text: string, color: string, size = 34): void {
     this.popups.push({ x, y, life: 1.05, max: 1.05, text, color, size });
   }
+
+  /** The big combo call-out: ×2! ×3! FEVER! — lands with a spring overshoot. */
+  comboBanner(combo: number): boolean {
+    if (combo < 2) return false;
+    const table: Array<[number, string, number]> = [
+      [2, '×2!', 72],
+      [3, '×3!', 84],
+      [4, '×4!', 94],
+      [6, t(this.langCache, 'fever'), 100],
+    ];
+    let pick: [number, string, number] = table[0];
+    for (const row of table) if (combo >= row[0]) pick = row;
+    const color = combo >= 6 ? '#ffd479' : combo >= 4 ? '#ff9fd6' : combo >= 3 ? '#ffe08a' : '#b6ffd8';
+    this.banners = [{ text: pick[1], color, size: pick[2], life: 0.95, max: 0.95 }];
+    this.shake(Math.min(7, 2 + combo * 1.2));
+    return true;
+  }
+
+  private langCache: Lang = 'ko';
 
   /** The arcade call-out that lands in the middle of the field. */
   banner(text: string, color: string, size = 76): void {
@@ -282,86 +459,120 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  /** The two charged bubbles have their own art — no sprite, so they read at a glance. */
+  /** The two charged bubbles are the game's heroes: Golfer Momo (bomb) and the Royal Couple (rainbow). */
   private drawSpecial(kind: SpecialKind, x: number, y: number, size = BUBBLE_DIAMETER, alpha = 1): void {
     const ctx = this.ctx;
     const r = size / 2;
     ctx.save();
     ctx.globalAlpha = alpha;
     if (kind === 'bomb') {
-      const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.12, x, y, r);
-      g.addColorStop(0, '#7c6bb2');
-      g.addColorStop(0.55, '#2b1f4d');
-      g.addColorStop(1, '#0f0920');
-      ctx.fillStyle = g;
+      // glowing golden / orange burst rim behind Golfer Momo
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const rim = ctx.createRadialGradient(x, y, r * 0.5, x, y, r * 1.2);
+      rim.addColorStop(0, 'rgba(255,150,70,0)');
+      rim.addColorStop(0.72, 'rgba(255,150,70,0.42)');
+      rim.addColorStop(1, 'rgba(255,110,40,0)');
+      ctx.fillStyle = rim;
       ctx.beginPath();
-      ctx.arc(x, y, r * 0.95, 0, Math.PI * 2);
+      ctx.arc(x, y, r * 1.22, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,186,96,0.9)';
-      ctx.lineWidth = Math.max(2, r * 0.08);
+      ctx.restore();
+      this.drawCharSprite('momoGolfer', x, y, size);
+      // hot rim + spark
+      const pulse = 0.6 + 0.4 * Math.abs(Math.sin(this.time * 7));
+      ctx.strokeStyle = `rgba(255,176,92,${0.85 * pulse})`;
+      ctx.lineWidth = Math.max(2.5, r * 0.09);
       ctx.beginPath();
-      ctx.arc(x, y, r * 0.95, 0, Math.PI * 2);
+      ctx.arc(x, y, r * 0.97, 0, Math.PI * 2);
       ctx.stroke();
-      // fuse and its spark
-      ctx.strokeStyle = 'rgba(255,224,160,0.92)';
-      ctx.lineWidth = Math.max(2, r * 0.09);
-      ctx.beginPath();
-      ctx.moveTo(x + r * 0.34, y - r * 0.76);
-      ctx.quadraticCurveTo(x + r * 0.86, y - r * 1.02, x + r * 0.56, y - r * 1.4);
-      ctx.stroke();
-      const spark = 0.55 + 0.45 * Math.abs(Math.sin(this.time * 12));
-      ctx.fillStyle = `rgba(255,214,120,${0.9 * spark})`;
-      starPath(ctx, x + r * 0.56, y - r * 1.42, r * 0.3, 5);
+      ctx.fillStyle = `rgba(255,214,120,${0.95 * pulse})`;
+      starPath(ctx, x + r * 0.62, y - r * 0.86, r * 0.34, 5);
       ctx.fill();
-      // inner heat so the dark shell still reads as "explosive" at 45px
-      const heat = ctx.createRadialGradient(x, y + r * 0.05, r * 0.05, x, y, r * 0.85);
-      heat.addColorStop(0, `rgba(255,150,70,${0.34 * spark})`);
-      heat.addColorStop(1, 'rgba(255,120,60,0)');
-      ctx.fillStyle = heat;
-      ctx.beginPath();
-      ctx.arc(x, y, r * 0.9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.30)';
-      ctx.beginPath();
-      ctx.ellipse(x - r * 0.32, y - r * 0.38, r * 0.32, r * 0.2, -0.6, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255,244,214,${0.9 * pulse})`;
+      starPath(ctx, x + r * 0.62, y - r * 0.86, r * 0.16, 5);
       ctx.fill();
     } else {
-      const tints = [COLORS.violet.tint, COLORS.red.tint, COLORS.gold.tint, COLORS.mint.tint, COLORS.sky.tint, COLORS.pink.tint];
-      const slice = (Math.PI * 2) / tints.length;
-      const spin = this.time * 0.8;
+      // sparkling rainbow halo behind the Royal Couple Komi & Momo
       ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const halo = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 1.26);
+      halo.addColorStop(0, 'rgba(255,220,255,0)');
+      halo.addColorStop(0.75, 'rgba(190,160,255,0.36)');
+      halo.addColorStop(1, 'rgba(120,200,255,0)');
+      ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(x, y, r * 0.94, 0, Math.PI * 2);
-      ctx.clip();
-      tints.forEach((tint, i) => {
-        ctx.fillStyle = tint;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.arc(x, y, r * 0.94, -Math.PI / 2 + i * slice + spin, -Math.PI / 2 + (i + 1) * slice + spin);
-        ctx.closePath();
-        ctx.fill();
-      });
-      const gloss = ctx.createRadialGradient(x - r * 0.3, y - r * 0.4, r * 0.1, x, y, r);
-      gloss.addColorStop(0, 'rgba(255,255,255,0.75)');
-      gloss.addColorStop(0.45, 'rgba(255,255,255,0.08)');
-      gloss.addColorStop(1, 'rgba(10,4,26,0.35)');
-      ctx.fillStyle = gloss;
-      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      ctx.arc(x, y, r * 1.26, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-      ctx.lineWidth = Math.max(2, r * 0.07);
-      ctx.beginPath();
-      ctx.arc(x, y, r * 0.94, 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.save();
+      ctx.lineWidth = Math.max(3, r * 0.12);
+      ctx.lineCap = 'round';
+      const tints = ['#ff8cc8', '#ffd479', '#9bf0a0', '#7ad8ff', '#b598ff', '#ff9f7a'];
+      for (let i = 0; i < tints.length; i++) {
+        const a0 = this.time * 1.8 + (i / tints.length) * Math.PI * 2;
+        ctx.strokeStyle = tints[i];
+        ctx.globalAlpha = alpha * 0.92;
+        ctx.beginPath();
+        ctx.arc(x, y, r * 0.99, a0, a0 + (Math.PI * 2) / tints.length - 0.3);
+        ctx.stroke();
+      }
+      // twinkles
+      for (let i = 0; i < 4; i++) {
+        const a = this.time * 0.9 + i * 1.7;
+        const tw = 0.4 + 0.6 * Math.abs(Math.sin(this.time * 5 + i * 2));
+        ctx.globalAlpha = alpha * tw;
+        ctx.fillStyle = '#ffffff';
+        starPath(ctx, x + Math.cos(a) * r * 1.12, y + Math.sin(a) * r * 1.12, r * 0.16, 4);
+        ctx.fill();
+      }
+      ctx.restore();
+      this.drawCharSprite('royal', x, y, size);
     }
     ctx.restore();
   }
 
-  /** Paints one frame. */
-  render(game: BubbleShooter, dt: number, lang: Lang): void {
+  private drawCharSprite(id: CharId, x: number, y: number, size: number, alpha = 1, rot = 0): void {
+    const img = this.chars.get(id);
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    if (img && img.complete && img.naturalWidth > 0) {
+      if (rot !== 0) {
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        ctx.drawImage(img, -size / 2, -size / 2, size, size);
+      } else {
+        ctx.drawImage(img, x - size / 2, y - size / 2, size, size);
+      }
+    } else {
+      ctx.fillStyle = '#3a2a66';
+      ctx.beginPath();
+      ctx.arc(x, y, size * 0.46, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /** Paints one frame: playfield (below the HUD band) + vignette + canvas UI. */
+  render(game: BubbleShooter, dt: number, lang: Lang, ui?: UiState | null): void {
     const ctx = this.ctx;
     const step = Math.min(0.05, dt);
     this.time += step;
+    this.langCache = lang;
+
+    // springs: recoil returns to zero, muzzle flash fades, swap arc runs
+    this.recoilVel += (-this.recoil * 300 - this.recoilVel * 18) * step;
+    this.recoil += this.recoilVel * step;
+    if (this.recoil < 0) {
+      this.recoil = 0;
+      this.recoilVel = 0;
+    }
+    this.muzzleFlash = Math.max(0, this.muzzleFlash - step * 5.5);
+    if (this.swapAnim) {
+      this.swapAnim.t += step / 0.2;
+      if (this.swapAnim.t >= 1) this.swapAnim = null;
+    }
 
     for (const p of this.particles) {
       p.life -= step;
@@ -374,7 +585,7 @@ export class Renderer {
       }
     }
     this.particles = this.particles.filter((p) => p.life > 0);
-    if (this.particles.length > 320) this.particles = this.particles.slice(-320);
+    if (this.particles.length > 420) this.particles = this.particles.slice(-420);
     for (const p of this.popups) {
       p.life -= step;
       p.y -= 62 * step;
@@ -391,11 +602,15 @@ export class Renderer {
     ctx.fillStyle = '#0a0718';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.setTransform(this.scale, 0, 0, this.scale, this.offsetX, 0);
-    const shakeX = (Math.random() - 0.5) * this.shakeAmt;
-    const shakeY = (Math.random() - 0.5) * this.shakeAmt;
-    ctx.translate(shakeX, shakeY);
 
     this.drawBackground();
+
+    const shakeX = (Math.random() - 0.5) * this.shakeAmt;
+    const shakeY = (Math.random() - 0.5) * this.shakeAmt;
+
+    // ---- playfield: everything below the HUD band (playfield coordinates) ----
+    ctx.save();
+    ctx.translate(shakeX, shakeY + this.hud);
 
     const pressure = game.pressure();
     this.drawDeadline(game, pressure, lang);
@@ -415,6 +630,44 @@ export class Renderer {
       ctx.fillStyle = `rgba(255,240,210,${this.flash * 0.35})`;
       ctx.fillRect(this.viewLeft - 40, -40, this.viewWidth + 80, this.worldH + 80);
     }
+    ctx.restore();
+
+    // ---- subtle edge vignette: eyes lock onto the board ----
+    this.drawVignette();
+
+    // ---- the whole UI on top: HUD, buttons, menus, panels ----
+    if (ui) this.ui.draw(ctx, ui, dt, this.worldH);
+  }
+
+  /** Soft dark vignette at the edges of the canvas so the playfield pops. */
+  private drawVignette(): void {
+    const ctx = this.ctx;
+    const cx = this.viewLeft + this.viewWidth / 2;
+    const cy = this.hud + (this.worldH - this.hud) * 0.46;
+    const outer = Math.max(this.viewWidth, this.worldH) * 0.74;
+    const g = ctx.createRadialGradient(cx, cy, outer * 0.52, cx, cy, outer * 1.12);
+    g.addColorStop(0, 'rgba(4,2,12,0)');
+    g.addColorStop(0.62, 'rgba(4,2,12,0.16)');
+    g.addColorStop(1, 'rgba(4,2,12,0.62)');
+    ctx.fillStyle = g;
+    ctx.fillRect(this.viewLeft - 10, -10, this.viewWidth + 20, this.worldH + 20);
+    // faint top shade right under the HUD rail so the board reads as recessed
+    const topShade = ctx.createLinearGradient(0, this.hud, 0, this.hud + 70);
+    topShade.addColorStop(0, 'rgba(4,2,12,0.34)');
+    topShade.addColorStop(1, 'rgba(4,2,12,0)');
+    ctx.fillStyle = topShade;
+    ctx.fillRect(this.viewLeft - 10, this.hud, this.viewWidth + 20, 70);
+    // faint rim light along the side walls
+    const rimL = ctx.createLinearGradient(this.viewLeft, 0, this.viewLeft + 26, 0);
+    rimL.addColorStop(0, 'rgba(180,150,255,0.10)');
+    rimL.addColorStop(1, 'rgba(180,150,255,0)');
+    ctx.fillStyle = rimL;
+    ctx.fillRect(this.viewLeft, this.hud, 26, this.worldH - this.hud);
+    const rimR = ctx.createLinearGradient(this.viewLeft + this.viewWidth, 0, this.viewLeft + this.viewWidth - 26, 0);
+    rimR.addColorStop(0, 'rgba(180,150,255,0.10)');
+    rimR.addColorStop(1, 'rgba(180,150,255,0)');
+    ctx.fillStyle = rimR;
+    ctx.fillRect(this.viewLeft + this.viewWidth - 26, this.hud, 26, this.worldH - this.hud);
   }
 
   /** Left edge of the visible world (negative once the field is letterboxed). */
@@ -485,10 +738,21 @@ export class Renderer {
   private drawDeadline(game: BubbleShooter, pressure: number, lang: Lang): void {
     const ctx = this.ctx;
     const y = game.deadlineY;
-    const pulse = pressure > 0.55 ? 0.45 + 0.35 * Math.abs(Math.sin(this.time * 4)) : 0.24;
+    const hot = pressure > 0.55;
+    const pulse = hot ? 0.45 + 0.4 * Math.abs(Math.sin(this.time * 4.2)) : 0.24;
     ctx.save();
+    if (hot) {
+      // pulsing danger glow under the line — the stack is hanging low
+      const glow = ctx.createLinearGradient(0, y - 46, 0, y + 16);
+      glow.addColorStop(0, 'rgba(255,70,110,0)');
+      glow.addColorStop(0.7, `rgba(255,70,110,${0.18 * pulse})`);
+      glow.addColorStop(1, 'rgba(255,70,110,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, y - 46, BOARD_WIDTH, 62);
+    }
     ctx.setLineDash([16, 14]);
-    ctx.lineWidth = 3;
+    ctx.lineDashOffset = -this.time * (hot ? 90 : 26);
+    ctx.lineWidth = hot ? 4 : 3;
     ctx.strokeStyle = `rgba(255,96,130,${pulse})`;
     ctx.beginPath();
     ctx.moveTo(0, y);
@@ -521,13 +785,32 @@ export class Renderer {
     for (const bubble of game.bubbles()) {
       this.drawSprite(bubble.color, cellX(bubble.row, bubble.col), cellY(bubble.row, game.topRow, game.ceilingY), BUBBLE_DIAMETER + 1);
     }
-    // the rescue target wears a pulsing gold ring so it is never lost in the stack
+    // the rescue target is Golden Crown King Komi: the bubble's own colour ring
+    // stays visible so it still matches, with a pulsing gold ring + crown star on top
     for (const bubble of game.bubbles()) {
       if (!bubble.treasure) continue;
       const x = cellX(bubble.row, bubble.col);
       const y = cellY(bubble.row, game.topRow, game.ceilingY);
       const pulse = 0.55 + 0.45 * Math.abs(Math.sin(this.time * 2.6));
       ctx.save();
+      // colour ring of the bubble underneath (so colour matching stays readable)
+      ctx.strokeStyle = COLORS[bubble.color].tint;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(x, y, BUBBLE_RADIUS - 2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      // king komi portrait
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, BUBBLE_RADIUS - 5, 0, Math.PI * 2);
+      ctx.clip();
+      const pop = 1 + 0.04 * Math.sin(this.time * 3.2);
+      this.drawCharSprite('kingKomi', x, y, BUBBLE_DIAMETER * 1.06 * pop);
+      ctx.restore();
+      ctx.save();
+      ctx.shadowColor = 'rgba(255,200,80,0.95)';
+      ctx.shadowBlur = 14;
       ctx.strokeStyle = `rgba(255,214,120,${pulse})`;
       ctx.lineWidth = 4.5;
       ctx.setLineDash([10, 8]);
@@ -673,7 +956,7 @@ export class Renderer {
 
     // pedestal
     ctx.save();
-    const baseY = this.worldH - 54;
+    const baseY = game.height - 54;
     const grad = ctx.createLinearGradient(px - 110, baseY, px + 110, baseY + 60);
     grad.addColorStop(0, 'rgba(70,40,120,0.85)');
     grad.addColorStop(0.5, 'rgba(120,80,190,0.95)');
@@ -686,11 +969,13 @@ export class Renderer {
     roundRect(ctx, px - 104, baseY, 208, 62, 24);
     ctx.stroke();
 
-    // barrel points where the cannon aims
+    // barrel points where the cannon aims; it kicks back on every shot
     const angle = game.angle;
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(angle);
+    const kick = Math.min(1, this.recoil * 0.55) * 26;
+    ctx.translate(0, kick);
     const barrel = ctx.createLinearGradient(0, -22, 0, 22);
     barrel.addColorStop(0, 'rgba(255,236,200,0.22)');
     barrel.addColorStop(0.5, 'rgba(190,160,255,0.30)');
@@ -700,6 +985,21 @@ export class Renderer {
     ctx.fill();
     ctx.restore();
     ctx.restore();
+
+    // muzzle flash ring right after a launch
+    if (this.muzzleFlash > 0) {
+      const k = this.muzzleFlash;
+      const fx = px + Math.sin(angle) * (BUBBLE_RADIUS + 26);
+      const fy = py - Math.cos(angle) * (BUBBLE_RADIUS + 26);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(255,230,180,${0.75 * k})`;
+      ctx.lineWidth = 8 * k + 1;
+      ctx.beginPath();
+      ctx.arc(fx, fy, 16 + (1 - k) * 46, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // special gauge: a ring that fills as pops and combos land
     const ratio = game.chargeRatio;
@@ -718,109 +1018,120 @@ export class Renderer {
       ctx.beginPath();
       ctx.arc(px, py, BUBBLE_RADIUS + 17, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
       ctx.stroke();
+      if (!armed) {
+        // a bright bead at the tip of the gauge makes the fill read at a glance
+        const a = -Math.PI / 2 + Math.PI * 2 * ratio;
+        ctx.fillStyle = '#e6fbff';
+        ctx.beginPath();
+        ctx.arc(px + Math.cos(a) * (BUBBLE_RADIUS + 17), py + Math.sin(a) * (BUBBLE_RADIUS + 17), 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
 
-    // current bubble on the muzzle — a charged one wears its own art
-    if (game.currentSpecial) {
-      this.drawSpecial(game.currentSpecial, px, py, BUBBLE_DIAMETER * 1.04);
-      ctx.save();
-      ctx.font = '800 15px "Trebuchet MS", system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      const label = game.currentSpecial === 'bomb' ? t(lang, 'specialBomb') : t(lang, 'specialRainbow');
-      const ly = py - BUBBLE_RADIUS - 46;
-      const width = ctx.measureText(label).width + 20;
-      ctx.fillStyle = 'rgba(10,5,24,0.74)';
-      roundRect(ctx, px - width / 2, ly - 15, width, 24, 12);
-      ctx.fill();
-      ctx.strokeStyle = game.currentSpecial === 'bomb' ? 'rgba(255,190,120,0.55)' : 'rgba(160,235,255,0.55)';
-      ctx.lineWidth = 1.6;
-      roundRect(ctx, px - width / 2, ly - 15, width, 24, 12);
-      ctx.stroke();
-      ctx.fillStyle = game.currentSpecial === 'bomb' ? '#ffd6a4' : '#c8f4ff';
-      ctx.fillText(label, px, ly + 3);
-      ctx.restore();
-    } else {
-      this.drawSprite(game.current, px, py, BUBBLE_DIAMETER * 1.02);
-    }
-
-    // next bubble + swap affordance
+    // the bubbles on the muzzle and in the next slot — they trade places along
+    // two little arcs while a swap is animating
     const nx = game.nextX;
     const ny = py;
-    ctx.save();
-    ctx.globalAlpha = 0.9;
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    ctx.beginPath();
-    ctx.arc(nx, ny, BUBBLE_RADIUS * 1.1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    if (game.nextSpecial) this.drawSpecial(game.nextSpecial, nx, ny, BUBBLE_DIAMETER * 0.86, 0.92);
-    else this.drawSprite(game.next, nx, ny, BUBBLE_DIAMETER * 0.8);
-    ctx.font = '700 16px "Trebuchet MS", system-ui, sans-serif';
-    ctx.fillStyle = 'rgba(255,235,205,0.75)';
-    ctx.textAlign = 'center';
-    ctx.fillText(t(lang, 'next'), nx, ny - BUBBLE_RADIUS * 1.5);
-
-    // swap badge, kept left of the next bubble and clear of the firing lane
-    const bx = nx - 76;
-    const by = ny;
-    ctx.fillStyle = 'rgba(255,214,150,0.16)';
-    ctx.beginPath();
-    ctx.arc(bx, by, 26, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,214,150,0.55)';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.arc(bx, by, 26, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = '#ffd9a1';
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.arc(bx, by, 12, -0.4, Math.PI - 0.9);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(bx, by, 12, Math.PI - 0.4, Math.PI * 2 - 0.9);
-    ctx.stroke();
-    ctx.fillStyle = '#ffd9a1';
-    triangle(ctx, bx + 12, by - 6, 6, -Math.PI / 2);
-    triangle(ctx, bx - 12, by + 6, 6, Math.PI / 2);
-    ctx.font = '700 11px "Trebuchet MS", system-ui, sans-serif';
-    ctx.fillStyle = 'rgba(255,235,205,0.7)';
-    ctx.fillText(t(lang, 'swap'), bx, by + 44);
-    if (this.swapPulse > 0) {
-      const k = this.swapPulse;
-      ctx.strokeStyle = `rgba(255,226,170,${0.75 * k})`;
+    const swap = this.swapAnim;
+    const backDx = -Math.sin(angle) * this.recoil * 9;
+    const backDy = Math.cos(angle) * this.recoil * 9;
+    if (swap) {
+      const sw = easeInOutCubic(swap.t);
+      const arc = Math.sin(Math.PI * sw) * 52;
+      const cx1 = nx + (px - nx) * sw;
+      const cy1 = py - arc;
+      const cx2 = px + (nx - px) * sw;
+      const cy2 = py + arc;
+      this.drawBubbleAt(swap.from.current, swap.from.currentSpecial, cx1, cy1, BUBBLE_DIAMETER * 1.02, 1);
+      this.drawBubbleAt(swap.from.next, swap.from.nextSpecial, cx2, cy2, BUBBLE_DIAMETER * 0.84, 1);
+      ctx.save();
+      ctx.strokeStyle = `rgba(255,226,170,${0.6 * Math.sin(Math.PI * sw)})`;
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(bx, by, 26 + (1 - k) * 22, 0, Math.PI * 2);
+      ctx.moveTo(nx, py);
+      ctx.quadraticCurveTo((nx + px) / 2, py - 60, px, py);
       ctx.stroke();
+      ctx.restore();
+    } else {
+      // current bubble on the muzzle — a charged one wears its own hero art
+      this.drawBubbleAt(game.current, game.currentSpecial, px + backDx, py + backDy, BUBBLE_DIAMETER * 1.02, 1);
+      if (game.currentSpecial) {
+        ctx.save();
+        ctx.font = '800 15px "Trebuchet MS", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        const label = game.currentSpecial === 'bomb' ? t(lang, 'specialBomb') : t(lang, 'specialRainbow');
+        const ly = py - BUBBLE_RADIUS - 46;
+        const width = ctx.measureText(label).width + 20;
+        ctx.fillStyle = 'rgba(10,5,24,0.74)';
+        roundRect(ctx, px - width / 2, ly - 15, width, 24, 12);
+        ctx.fill();
+        ctx.strokeStyle = game.currentSpecial === 'bomb' ? 'rgba(255,190,120,0.55)' : 'rgba(160,235,255,0.55)';
+        ctx.lineWidth = 1.6;
+        roundRect(ctx, px - width / 2, ly - 15, width, 24, 12);
+        ctx.stroke();
+        ctx.fillStyle = game.currentSpecial === 'bomb' ? '#ffd6a4' : '#c8f4ff';
+        ctx.fillText(label, px, ly + 3);
+        ctx.restore();
+      }
+      // next bubble slot
+      ctx.save();
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.beginPath();
+      ctx.arc(nx, ny, BUBBLE_RADIUS * 1.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      this.drawBubbleAt(game.next, game.nextSpecial, nx, ny, BUBBLE_DIAMETER * 0.84, 1, 0.84);
+      ctx.font = '700 16px "Trebuchet MS", system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(255,235,205,0.75)';
+      ctx.textAlign = 'center';
+      ctx.fillText(t(lang, 'next'), nx, ny - BUBBLE_RADIUS * 1.5);
+      ctx.restore();
     }
-    ctx.restore();
+  }
+
+  /** Draws a bubble (or its charged hero portrait) at a point. */
+  private drawBubbleAt(
+    color: ColorId,
+    special: SpecialKind | null,
+    x: number,
+    y: number,
+    size: number,
+    alpha = 1,
+    plainScale = 1,
+  ): void {
+    if (special) this.drawSpecial(special, x, y, size * 0.97, alpha);
+    else this.drawSprite(color, x, y, size * plainScale, alpha);
   }
 
   /**
    * Komi and Momo watching from the side of the launcher.
    *
-   * The two official glass-bubble faces sit beside the cannon instead of being
-   * redrawn: same character, same art, but alive — they bob, look along the aim
-   * line, blink (more often while the player is aiming), jump with hearts on a
-   * big pop, and sweat when the stack comes down near the danger line.
+   * They are the living character companions cut from the 2026-12-19 close-up
+   * sheets, and they react to the run: idle with their basic portraits, lean in
+   * (princess Komi / beret Momo) while the player aims, swap to Flower-Crown
+   * Komi and King Momo / Golfer Momo on a big combo cheer, and worry (idol Komi
+   * with sweat drops) when the stack hangs low near the danger line.
    */
   private drawMascots(game: BubbleShooter, pressure: number): void {
-    const baseY = this.worldH - 52;
+    const baseY = game.height - 56;
     const joyful = this.joy > 0;
     const tense = pressure > 0.58 && !joyful;
     if (joyful && this.time - this.lastHeart > 0.24) {
       this.lastHeart = this.time;
-      this.hearts(152, baseY - 96, 2);
-      this.hearts(236, baseY - 84, 2);
+      this.hearts(168, baseY - 100, 2);
+      this.hearts(254, baseY - 86, 2);
     }
-    this.drawMascot('pink', 128, baseY, 80, 0.0, game.angle, joyful, tense);
-    this.drawMascot('mint', 236, baseY, 66, 1.9, game.angle, joyful, tense);
+    const cheerFlip = Math.floor(this.time * 2.4) % 2 === 0;
+    const komi: CharId = joyful ? 'komiFlower' : tense ? 'komiIdol' : this.aiming ? 'komiPrincess' : 'komiRibbon';
+    const momo: CharId = joyful ? (cheerFlip ? 'kingMomo' : 'momoGolfer') : tense || this.aiming ? 'momoBeret' : 'momoHoodie';
+    this.drawMascot(komi, 140, baseY, 94, 0.0, game.angle, joyful, tense);
+    this.drawMascot(momo, 254, baseY, 76, 1.9, game.angle, joyful, tense);
   }
 
   private drawMascot(
-    id: ColorId,
+    id: CharId,
     x0: number,
     baseY: number,
     size: number,
@@ -831,28 +1142,28 @@ export class Renderer {
   ): void {
     const ctx = this.ctx;
     const t = this.time;
-    const blinkPeriod = this.aiming ? 1.5 : 2.9;
-    const blinking = ((t + phase * 0.7) % blinkPeriod) < 0.11;
+    const leanIn = this.aiming && !joyful && !tense;
     const hop = joyful
-      ? -Math.abs(Math.sin((1.25 - this.joy) * Math.PI * 2.4)) * (5 + 5 * this.joyPower)
+      ? -Math.abs(Math.sin((1.25 - this.joy) * Math.PI * 2.4)) * (6 + 6 * this.joyPower)
       : 0;
-    const bob = Math.sin(t * 2.1 + phase) * 2.4;
-    const tremble = tense ? Math.sin(t * 46 + phase) * 2.4 : 0;
-    const look = Math.sin(angle) * 4.5;
+    const bob = Math.sin(t * 2.1 + phase) * 2.6;
+    const tremble = tense ? Math.sin(t * 46 + phase) * 2.6 : 0;
+    const look = Math.sin(angle) * 5;
     const x = x0 + tremble + look;
     const y = baseY - size * 0.46 + bob + hop;
-    const squash = joyful ? 1 + 0.07 * Math.sin((1.25 - this.joy) * Math.PI * 2.4) : 1;
+    const squash = joyful ? 1 + 0.08 * Math.sin((1.25 - this.joy) * Math.PI * 2.4) : 1;
+    const grow = leanIn ? 1.05 : 1;
 
     // A little glowing pad so the pair read as two characters standing at the
     // cannon, not as bubbles that dropped out of the board.
     ctx.save();
     ctx.translate(x, baseY + 4);
-    const pad = ctx.createRadialGradient(0, 0, 2, 0, 0, size * 0.42);
-    pad.addColorStop(0, tense ? 'rgba(255,140,150,0.42)' : 'rgba(190,160,255,0.42)');
+    const pad = ctx.createRadialGradient(0, 0, 2, 0, 0, size * 0.48);
+    pad.addColorStop(0, tense ? 'rgba(255,140,150,0.46)' : joyful ? 'rgba(255,214,120,0.5)' : 'rgba(190,160,255,0.42)');
     pad.addColorStop(1, 'rgba(120,90,200,0)');
     ctx.fillStyle = pad;
     ctx.beginPath();
-    ctx.ellipse(0, 0, size * 0.42, size * 0.15, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, size * 0.48, size * 0.17, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
@@ -860,43 +1171,15 @@ export class Renderer {
     ctx.translate(x, y);
     // squash keeps the bottom on the floor: scale around the lower edge
     ctx.translate(0, size * 0.46);
-    ctx.scale(1 / squash, squash);
+    ctx.scale((1 / squash) * grow, squash * grow);
     ctx.translate(0, -size * 0.46);
 
-    ctx.fillStyle = 'rgba(4,2,12,0.32)';
+    ctx.fillStyle = 'rgba(4,2,12,0.34)';
     ctx.beginPath();
-    ctx.ellipse(0, size * 0.49, size * 0.32, size * 0.07, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, size * 0.5, size * 0.34, size * 0.075, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    this.drawSprite(id, 0, 0, size);
-
-    const eyes: Array<[number, number]> =
-      id === 'pink'
-        ? [[0.388, 0.474]]
-        : [
-            [0.39, 0.495],
-            [0.604, 0.49],
-          ];
-    if (blinking || joyful || tense) {
-      const fur = id === 'pink' ? 'rgba(246,226,198,0.98)' : 'rgba(247,242,234,0.98)';
-      const ink = id === 'pink' ? '#5f4029' : '#1c1418';
-      for (const [ex, ey] of eyes) {
-        if (tense) continue;
-        const cx = (ex - 0.5) * size;
-        const cy = (ey - 0.5) * size;
-        ctx.fillStyle = fur;
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, size * 0.068, size * 0.058, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = size * 0.017;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        if (joyful) ctx.arc(cx, cy + size * 0.014, size * 0.045, Math.PI * 1.12, Math.PI * 1.88);
-        else ctx.arc(cx, cy - size * 0.004, size * 0.045, Math.PI * 0.14, Math.PI * 0.86);
-        ctx.stroke();
-      }
-    }
+    this.drawCharSprite(id, 0, 0, size);
 
     if (tense) {
       // two beads of sweat and a bristling spark: the pair is holding its breath
@@ -934,30 +1217,38 @@ export class Renderer {
 
   private drawBanners(): void {
     const ctx = this.ctx;
+    const playH = this.worldH - this.hud;
     for (const b of this.banners) {
       const elapsed = b.max - b.life;
-      const pop = Math.min(1, elapsed / 0.13);
-      const wobble = pop >= 1 ? 0.05 * Math.sin((elapsed - 0.13) * 17) * Math.exp(-(elapsed - 0.13) * 5) : 0;
-      const scale = 0.42 + 0.68 * pop + wobble;
-      const alpha = Math.min(1, elapsed / 0.07) * Math.min(1, b.life / 0.24);
-      const y = this.worldH * 0.4 - elapsed * 30;
+      // spring pop-in (overshoot) → floating → ease-out fade
+      const pop = easeOutBack(clamp01(elapsed / 0.24), 2.2);
+      const scale = 0.35 + 0.65 * pop;
+      const alpha = easeOutCubic(clamp01(elapsed / 0.09)) * clamp01(b.life / 0.26);
+      const rise = (1 - easeOutCubic(clamp01(elapsed / 0.5))) * 34;
+      const y = playH * 0.4 - elapsed * 22 + rise;
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(BOARD_WIDTH / 2, y);
+      ctx.rotate(Math.sin(elapsed * 9) * 0.03 * Math.exp(-elapsed * 3));
       ctx.scale(scale, scale);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.font = `900 ${b.size}px "Trebuchet MS", system-ui, sans-serif`;
       ctx.lineWidth = b.size * 0.2;
       ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(10,4,22,0.7)';
+      ctx.strokeStyle = 'rgba(10,4,22,0.75)';
       ctx.strokeText(b.text, 0, 0);
       const glow = ctx.createLinearGradient(0, -b.size * 0.55, 0, b.size * 0.55);
       glow.addColorStop(0, '#ffffff');
       glow.addColorStop(0.5, b.color);
       glow.addColorStop(1, b.color);
       ctx.fillStyle = glow;
+      ctx.shadowColor = b.color;
+      ctx.shadowBlur = 22;
       ctx.fillText(b.text, 0, 0);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.font = `900 ${b.size * 0.98}px "Trebuchet MS", system-ui, sans-serif`;
       ctx.restore();
     }
   }
@@ -967,20 +1258,86 @@ export class Renderer {
     if (!pos || !game.flying) return;
     const color = game.flying.color;
     const special = game.flying.special;
-    for (let i = 3; i >= 1; i--) {
-      const back = pointAlong(game, i * 16);
-      if (!back) continue;
-      if (special) this.drawSpecial(special, back.x, back.y, BUBBLE_DIAMETER * (1 - i * 0.06), 0.16 * (4 - i));
-      else this.drawSprite(color, back.x, back.y, BUBBLE_DIAMETER * (1 - i * 0.06), 0.16 * (4 - i));
+    const ctx = this.ctx;
+    const tint = special === 'bomb' ? '#ffb45c' : special === 'rainbow' ? '#c8a8ff' : COLORS[color].glow;
+
+    // 1) luminous ribbon: a tapered, additive glow laid along the last ~150
+    //    world units of the path — the fast bubble smears light behind it.
+    const SEG = 10;
+    const BACK = 160;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    let prev: Point | null = null;
+    for (let i = 0; i <= SEG; i++) {
+      const d = (i / SEG) * BACK;
+      const p = pointAlong(game, d);
+      if (!p) break;
+      if (prev) {
+        const k = 1 - i / SEG; // 1 at the bubble → 0 at the tail
+        ctx.globalAlpha = 0.34 * k;
+        ctx.strokeStyle = tint;
+        ctx.lineWidth = 28 + 46 * k;
+        ctx.beginPath();
+        ctx.moveTo(prev.x, prev.y);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+        ctx.globalAlpha = 0.5 * k;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 6 + 16 * k;
+        ctx.beginPath();
+        ctx.moveTo(prev.x, prev.y);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+      }
+      prev = p;
     }
+    ctx.restore();
+
+    // 2) soft ghost bubbles fading out behind the shot
+    for (let i = 5; i >= 1; i--) {
+      const back = pointAlong(game, i * 26);
+      if (!back) continue;
+      const a = 0.26 * (1 - i / 6);
+      if (special) this.drawSpecial(special, back.x, back.y, BUBBLE_DIAMETER * (1 - i * 0.05), a);
+      else this.drawSprite(color, back.x, back.y, BUBBLE_DIAMETER * (1 - i * 0.045), a);
+    }
+    // 3) the bubble itself, with a tiny motion stretch along its direction
+    const p1 = pointAlong(game, 0) ?? pos;
+    const p2 = pointAlong(game, 14);
+    const dirX = p2 ? p1.x - p2.x : 0;
+    const dirY = p2 ? p1.y - p2.y : -1;
+    const stretch = 1.1;
+    ctx.save();
+    ctx.translate(pos.x, pos.y);
+    ctx.rotate(Math.atan2(dirY, dirX) + Math.PI / 2);
+    ctx.scale(1, stretch);
+    ctx.translate(-pos.x, -pos.y);
     if (special) this.drawSpecial(special, pos.x, pos.y, BUBBLE_DIAMETER);
     else this.drawSprite(color, pos.x, pos.y, BUBBLE_DIAMETER);
+    ctx.restore();
   }
 
   private drawFalling(game: BubbleShooter): void {
+    const ctx = this.ctx;
     for (const f of game.falling) {
       const alpha = Math.min(1, f.life / 0.7);
-      this.drawSprite(f.color, f.x, f.y, BUBBLE_DIAMETER * (0.9 + 0.1 * (1 - f.life / 2.4)), alpha, f.rot);
+      const sz = BUBBLE_DIAMETER * (0.9 + 0.1 * (1 - f.life / 2.4));
+      // motion-blur copies trailing against the velocity, fading with distance
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 1; i <= 3; i++) {
+        const back = i * 0.03;
+        const gx = f.x - f.vx * back;
+        const gy = f.y - f.vy * back;
+        ctx.globalAlpha = alpha * (0.22 - i * 0.055);
+        ctx.fillStyle = COLORS[f.color].glow;
+        ctx.beginPath();
+        ctx.arc(gx, gy, BUBBLE_RADIUS * (0.94 - i * 0.08), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      this.drawSprite(f.color, f.x, f.y, sz, alpha, f.rot);
     }
   }
 
@@ -989,12 +1346,37 @@ export class Renderer {
     for (const p of this.particles) {
       const k = Math.max(0, p.life / p.max);
       if (p.ring) {
-        ctx.globalAlpha = 0.5 * k;
+        const grow = 1.5 - easeOutCubic(1 - k) * 1.1;
+        ctx.globalAlpha = 0.55 * k;
         ctx.strokeStyle = p.color;
         ctx.lineWidth = 6 * k + 1;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * (1.5 - k * 1.1), 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size * grow, 0, Math.PI * 2);
         ctx.stroke();
+      } else if (p.shape === 'streak') {
+        // motion-blur spark: a glowing line stretched along its velocity
+        const speed = Math.hypot(p.vx, p.vy);
+        const len = (p.len ?? 30) * (0.4 + 0.6 * k);
+        const ux = speed > 1 ? p.vx / speed : Math.cos(p.rot);
+        const uy = speed > 1 ? p.vy / speed : Math.sin(p.rot);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.85 * k;
+        ctx.strokeStyle = p.color;
+        ctx.lineCap = 'round';
+        ctx.lineWidth = p.size * (0.6 + 0.6 * k);
+        ctx.beginPath();
+        ctx.moveTo(p.x - ux * len, p.y - uy * len);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+        ctx.globalAlpha = 0.7 * k;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = p.size * 0.35;
+        ctx.beginPath();
+        ctx.moveTo(p.x - ux * len * 0.45, p.y - uy * len * 0.45);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+        ctx.restore();
       } else {
         ctx.globalAlpha = 0.9 * k;
         ctx.fillStyle = p.color;
@@ -1022,14 +1404,22 @@ export class Renderer {
     const ctx = this.ctx;
     for (const p of this.popups) {
       const k = p.life / p.max;
+      const born = 1 - k;
+      const pop = easeOutBack(clamp01(born / 0.22), 2.4);
+      const scale = 0.55 + 0.45 * pop;
+      ctx.save();
       ctx.globalAlpha = Math.min(1, k * 1.6);
+      ctx.translate(p.x, p.y);
+      ctx.scale(scale, scale);
       ctx.font = `800 ${p.size}px "Trebuchet MS", system-ui, sans-serif`;
       ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       ctx.lineWidth = 6;
       ctx.strokeStyle = 'rgba(8,4,20,0.55)';
-      ctx.strokeText(p.text, p.x, p.y);
+      ctx.strokeText(p.text, 0, 0);
       ctx.fillStyle = p.color;
-      ctx.fillText(p.text, p.x, p.y);
+      ctx.fillText(p.text, 0, 0);
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
   }
@@ -1090,15 +1480,3 @@ function heartPath(ctx: CanvasRenderingContext2D, r: number): void {
   ctx.closePath();
 }
 
-function triangle(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, dir: number): void {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(dir);
-  ctx.beginPath();
-  ctx.moveTo(0, -size);
-  ctx.lineTo(size * 0.72, size * 0.6);
-  ctx.lineTo(-size * 0.72, size * 0.6);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}

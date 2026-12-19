@@ -140,5 +140,27 @@ export const MIN_VIEW_HEIGHT = 1190;
 /** Height of the danger line above the cannon. */
 export const DEADLINE_GAP = 74;
 
-export const SHOT_SPEED = 2700;
+export const SHOT_SPEED = 3300;
+
+/**
+ * Character-bubble portraits cut from the 2026-12-19 KOMI & MOMO close-up sheets.
+ *
+ * They replace the flat vector faces for the two charged bubbles, the rescue
+ * treasure and the living mascots beside the launcher: the game's heroes now
+ * show up in the play field itself, not only on the bubble six-pack.
+ */
+export const CHARS = {
+  momoHoodie: './assets/chars/momo_hoodie.webp',
+  komiRibbon: './assets/chars/komi_ribbon.webp',
+  momoBeret: './assets/chars/momo_beret.webp',
+  komiIdol: './assets/chars/komi_idol.webp',
+  royal: './assets/chars/royal.webp',
+  kingMomo: './assets/chars/king_momo.webp',
+  komiFlower: './assets/chars/komi_flower.webp',
+  momoGolfer: './assets/chars/momo_golfer.webp',
+  komiPrincess: './assets/chars/komi_princess.webp',
+  kingKomi: './assets/chars/king_komi.webp',
+} as const;
+
+export type CharId = keyof typeof CHARS;
 

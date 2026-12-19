@@ -119,11 +119,29 @@ export class AudioEngine {
   /* ------------------------------------------------------------------ sfx */
 
   playShoot(): void {
+    const start = this.now();
     this.tone({ freq: note(-9), dur: 0.1, type: 'triangle', gain: 0.2, glideTo: note(3) });
+    // A soft low thump under the launch: the cannon has weight.
+    this.tone({ freq: note(-24), dur: 0.09, type: 'sine', gain: 0.2, glideTo: note(-33), when: start });
+    this.noise(0.035, 0.03, start);
   }
 
-  playBounce(): void {
-    this.tone({ freq: note(-5), dur: 0.07, type: 'square', gain: 0.08, glideTo: note(-1) });
+  /**
+   * A wall knock. `index` is which bounce of this shot it is (0, 1, 2…): the
+   * pitch climbs a step per wall, the Mickey-Mousing way — a double bounce
+   * sounds like two notes of a ladder, and a hair of detune keeps repeats alive.
+   */
+  playBounce(index = 0): void {
+    const bend = Math.min(3, Math.max(0, index));
+    const detune = (Math.random() - 0.5) * 12;
+    this.tone({
+      freq: note(-5 + bend * 2) + detune,
+      dur: 0.07,
+      type: 'square',
+      gain: 0.075,
+      glideTo: note(-1 + bend * 2) + detune,
+    });
+    this.tone({ freq: note(14 + bend * 2), dur: 0.045, type: 'sine', gain: 0.05 });
   }
 
   /** A pop that climbs with the combo, like beads clicking into place. */
@@ -131,12 +149,41 @@ export class AudioEngine {
     const steps = [0, 3, 5, 7, 10, 12, 15, 17];
     const base = steps[Math.min(steps.length - 1, Math.max(0, combo - 1))] ?? 0;
     const start = this.now();
-    this.tone({ freq: note(base - 5), dur: 0.16, type: 'triangle', gain: 0.26, glideTo: note(base + 7) });
+    // Mickey-mousing: the pop voice climbs a step with every combo, and the
+    // cluster size plays its own little run — a bigger pop lands higher.
+    const jitter = (Math.random() - 0.5) * 6;
+    this.tone({ freq: note(base - 5) + jitter, dur: 0.16, type: 'triangle', gain: 0.26, glideTo: note(base + 7) + jitter });
     this.tone({ freq: note(base + 12), dur: 0.12, when: start + 0.02, type: 'sine', gain: 0.12 });
     this.noise(0.1, 0.07);
     for (let i = 1; i < Math.min(6, size); i++) {
       this.tone({ freq: note(base + 7 + i * 2), dur: 0.1, when: start + i * 0.035, type: 'sine', gain: 0.08 });
     }
+    const run = Math.min(5, Math.max(0, size - 2));
+    for (let i = 0; i < run; i++) {
+      this.tone({
+        freq: note(base + 12 + i * 3),
+        dur: 0.09,
+        when: start + 0.09 + i * 0.045,
+        type: 'triangle',
+        gain: 0.07 + 0.012 * run,
+      });
+    }
+  }
+
+  /** A tactile canvas-button click: a soft tock under a bright tick. */
+  playTap(pitch = 0): void {
+    const start = this.now();
+    const p = Math.max(-3, Math.min(4, pitch));
+    this.tone({ freq: note(-12 + p * 2), dur: 0.06, type: 'triangle', gain: 0.16, glideTo: note(-19 + p * 2), when: start });
+    this.tone({ freq: note(12 + p), dur: 0.045, type: 'sine', gain: 0.1, when: start + 0.005 });
+    this.noise(0.02, 0.05, start);
+  }
+
+  /** Two quick notes trading places when the next bubble is swapped in. */
+  playSwap(): void {
+    const start = this.now();
+    this.tone({ freq: note(7), dur: 0.09, type: 'triangle', gain: 0.16, glideTo: note(14), when: start });
+    this.tone({ freq: note(19), dur: 0.08, type: 'sine', gain: 0.09, when: start + 0.055 });
   }
 
   playDrop(count: number): void {

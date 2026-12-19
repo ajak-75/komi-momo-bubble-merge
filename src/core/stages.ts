@@ -14,9 +14,15 @@
  * dropping bubbles faster than the mission needs them.
  *
  * Each stage carries one concrete mission (pop a colour, pop N bubbles, free the
- * treasure) and no score gate and no shot limit. The only way to lose is the
- * danger line, which keeps every stage winnable and leaves the score as a pure
- * reward.
+ * treasure) and no score gate and no shot limit. From stage 4 on a forced-row
+ * timer (`dropEvery`) adds pace — 11→9 on 4~8, 8→7 on 9~14, 6→5 on 15~20 — and
+ * it only slides a row while three rows of air remain above the danger line, so
+ * it can never bury the player by itself. The only way to lose is the danger
+ * line, which keeps every stage winnable and leaves the score as a pure reward.
+ *
+ * The road is a deliberate ramp: stage 1 is a 20-second warm-up (6 rows, 3
+ * colours, no timer), depth and palette grow to 10 rows and 6 colours, and the
+ * timer tightens to one row every 5 shots by stage 20.
  */
 
 import { cellKey, colsInRow, neighbors, rowOffset } from './hex';
@@ -69,227 +75,233 @@ export const STAGES: StageSpec[] = [
   {
     n: 1,
     name: { ko: '첫 발사', en: 'First Shot' },
-    // Eight rows: a warm-up, but a warm-up worth two minutes.
-    pattern: [FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8, FULL7],
+    // Six airy rows and a goal the opening board can finish: the first stage
+    // is a 20-second hook, not a chore.
+    pattern: [FULL8, FULL7, FULL8, FULL7, FULL8, FULL7],
     colors: [PINK, MINT, SKY],
     mission: 'pop',
-    goal: 190,
-    waves: 26,
+    goal: 38,
+    waves: 7,
     dropEvery: 0,
-    par: 56,
+    par: 14,
     seed: 1011,
   },
   {
     n: 2,
     name: { ko: '솜사탕 언덕', en: 'Cotton Candy Hill' },
-    pattern: [FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8],
+    pattern: [FULL8, FULL7, FULL8, FULL7, FULL8, FULL7],
     colors: [PINK, MINT, SKY],
     mission: 'pop',
-    goal: 165,
-    waves: 30,
+    goal: 42,
+    waves: 8,
     dropEvery: 0,
-    par: 59,
+    par: 15,
     seed: 2022,
   },
   {
     n: 3,
     name: { ko: '보물 지킴이', en: 'Treasure Keeper' },
-    pattern: [FULL8, FULL7, FULL8, '##*##*#', FULL8, '#*#*#*#', FULL8, FULL7],
+    // The first rescue: five treasures on the board, the ceiling brings the
+    // sixth. Still no drop timer — stage 1~3 are the safe warm-up.
+    pattern: [FULL8, FULL7, '##*##*##', '#*##*##', FULL8, '###*###'],
     colors: [PINK, MINT, SKY],
     mission: 'rescue',
-    goal: 13,
-    waves: 26,
-    waveTreasureEvery: 2,
+    goal: 6,
+    waves: 9,
+    waveTreasureEvery: 3,
     dropEvery: 0,
-    par: 75,
+    par: 18,
     seed: 3033,
   },
   {
     n: 4,
     name: { ko: '무지개 다리', en: 'Rainbow Bridge' },
-    pattern: [FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8],
+    // Four colours and the first gentlest timer: one forced row every 11 shots.
+    pattern: [FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8],
     colors: [PINK, MINT, SKY, VIOLET],
     mission: 'target',
     target: MINT,
-    goal: 48,
-    waves: 30,
-    dropEvery: 0,
-    par: 88,
+    goal: 22,
+    waves: 12,
+    dropEvery: 11,
+    par: 26,
     seed: 4044,
   },
   {
     n: 5,
     name: { ko: '별똥별', en: 'Shooting Star' },
-    pattern: [FULL8, FULL7, '###..###', FULL7, '##....##', FULL7, '###..###', FULL7, FULL8],
+    pattern: [FULL8, FULL7, '###..###', FULL7, '##....##', FULL7, '###..###'],
     colors: [PINK, MINT, SKY, VIOLET],
     mission: 'pop',
-    goal: 120,
-    waves: 32,
-    dropEvery: 0,
-    par: 60,
+    goal: 58,
+    waves: 12,
+    dropEvery: 11,
+    par: 18,
     seed: 5055,
   },
   {
     n: 6,
     name: { ko: '두근두근', en: 'Heartbeat' },
-    pattern: ['.##..##.', FULL7, FULL8, FULL7, '##*#*###', FULL7, '##*##*##', FULL7, '##*##*##', FULL7],
+    pattern: ['.##..##.', FULL7, '##*##*##', '#*##*##', '###*####', FULL7, FULL8],
     colors: [PINK, MINT, SKY, VIOLET],
     mission: 'rescue',
-    goal: 8,
-    waves: 32,
+    goal: 6,
+    waves: 14,
     waveTreasureEvery: 4,
-    dropEvery: 0,
-    par: 78,
+    dropEvery: 10,
+    par: 42,
     seed: 6066,
   },
   {
     n: 7,
     name: { ko: '달콤한 벽', en: 'Sweet Wall' },
-    pattern: [FULL8, FULL7, '###..###', FULL7, '########', FULL7, '###..###', FULL7, FULL8],
+    pattern: [FULL8, FULL7, '###..###', FULL7, '########', FULL7, '###..###'],
     colors: [RED, MINT, SKY, VIOLET],
     mission: 'target',
     target: RED,
-    goal: 48,
-    waves: 34,
-    dropEvery: 0,
-    par: 77,
+    goal: 24,
+    waves: 14,
+    dropEvery: 10,
+    par: 30,
     seed: 7077,
   },
   {
     n: 8,
     name: { ko: '말끔 정리', en: 'Tidy Up' },
-    pattern: ['..####..', '..####.', '..####..', '..####.', '..####..', '..####.', '..####..', '..####.', '..####..', '...##..'],
+    pattern: ['..####..', '..####.', '..####..', '..####.', '..####..', '..####.', '..####..'],
     colors: [PINK, MINT, SKY, VIOLET],
     mission: 'pop',
-    goal: 143,
-    waves: 34,
-    dropEvery: 0,
-    par: 60,
+    goal: 58,
+    waves: 14,
+    dropEvery: 9,
+    par: 20,
     seed: 8088,
   },
   {
     n: 9,
     name: { ko: '구름 위 산책', en: 'Cloud Walk' },
-    pattern: [FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8, FULL7],
-    colors: [PINK, RED, MINT, VIOLET],
+    // Five colours from here on.
+    pattern: [FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8, FULL7],
+    colors: [PINK, RED, MINT, VIOLET, SKY],
     mission: 'pop',
-    goal: 149,
-    waves: 36,
-    dropEvery: 0,
-    par: 72,
+    goal: 92,
+    waves: 18,
+    dropEvery: 8,
+    par: 42,
     seed: 9099,
   },
   {
     n: 10,
     name: { ko: '반짝 보물섬', en: 'Treasure Isle' },
-    pattern: [FULL8, FULL7, FULL8, '##*##*#', FULL8, FULL7, '##*##*##', FULL7, FULL8, '#*#*###'],
-    colors: [PINK, RED, MINT, SKY],
+    pattern: [FULL8, FULL7, '##*##*##', '#*##*##', FULL8, '###*###', FULL8, FULL7],
+    colors: [PINK, RED, MINT, SKY, VIOLET],
     mission: 'rescue',
-    goal: 8,
-    waves: 36,
+    goal: 7,
+    waves: 18,
     waveTreasureEvery: 4,
-    dropEvery: 0,
-    par: 68,
+    dropEvery: 8,
+    par: 70,
     seed: 1110,
   },
   {
     n: 11,
     name: { ko: '민트 초원', en: 'Mint Meadow' },
-    pattern: [FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8, FULL7],
+    pattern: [FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8, FULL7],
     colors: [PINK, RED, MINT, SKY, VIOLET],
     mission: 'target',
     target: MINT,
-    goal: 34,
-    waves: 38,
-    dropEvery: 0,
-    par: 86,
+    goal: 22,
+    waves: 20,
+    dropEvery: 8,
+    par: 56,
     seed: 1211,
   },
   {
     n: 12,
     name: { ko: '별빛 계단', en: 'Starlit Stairs' },
-    pattern: [FULL8, '.######', FULL8, '..#####', FULL8, '...####', FULL8, '....###', FULL8, '....###'],
+    pattern: [FULL8, '.######', FULL8, '..#####', FULL8, '...####', FULL8, '....###'],
     colors: [PINK, RED, MINT, SKY, VIOLET],
     mission: 'pop',
-    goal: 146,
-    waves: 38,
-    dropEvery: 0,
-    par: 70,
+    goal: 92,
+    waves: 20,
+    dropEvery: 7,
+    par: 40,
     seed: 1312,
   },
   {
     n: 13,
     name: { ko: '유리 정원', en: 'Glass Garden' },
-    pattern: ['..#####.', '..#####', '..#####.', '..#####', '..#####.', '..#####', '..#####.', '..#####', '..#####.', '...###.'],
+    pattern: ['..#####.', '..#####', '..#####.', '..#####', '..#####.', '..#####', '..#####.', '..#####'],
     colors: [PINK, RED, MINT, SKY, VIOLET],
     mission: 'pop',
-    goal: 153,
-    waves: 38,
-    dropEvery: 0,
-    par: 77,
+    goal: 94,
+    waves: 22,
+    dropEvery: 7,
+    par: 44,
     seed: 1413,
   },
   {
     n: 14,
     name: { ko: '노을 언덕', en: 'Sunset Hill' },
-    pattern: [FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8, FULL7],
+    pattern: [FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8],
     colors: [PINK, RED, MINT, SKY, VIOLET],
     mission: 'target',
     target: SKY,
-    goal: 34,
-    waves: 40,
-    dropEvery: 0,
-    par: 97,
+    goal: 22,
+    waves: 22,
+    dropEvery: 7,
+    par: 68,
     seed: 1514,
   },
   {
     n: 15,
     name: { ko: '무지개 동굴', en: 'Rainbow Cave' },
-    pattern: [FULL8, FULL7, FULL8, '#*#*#*#', FULL8, FULL7, '*#*#*#*#', FULL7, FULL8, FULL7],
-    colors: [PINK, RED, MINT, SKY, VIOLET],
+    // Nine rows, six colours and the timer at 6: the last act starts here.
+    pattern: [FULL8, FULL7, '##*##*##', '#*#*#*#', '###*####', FULL7, '*#*#*#*#', FULL7, FULL8],
+    colors: [PINK, RED, MINT, SKY, VIOLET, GOLD],
     mission: 'rescue',
-    goal: 8,
-    waves: 40,
+    goal: 9,
+    waves: 24,
     waveTreasureEvery: 5,
-    dropEvery: 0,
-    par: 83,
+    dropEvery: 6,
+    par: 58,
     seed: 1615,
   },
   {
     n: 16,
     name: { ko: '달빛 성', en: 'Moonlit Castle' },
-    pattern: [FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8, FULL7],
+    pattern: [FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8],
     colors: [PINK, RED, MINT, SKY, VIOLET, GOLD],
     mission: 'pop',
-    goal: 130,
-    waves: 42,
-    dropEvery: 0,
-    par: 75,
+    goal: 112,
+    waves: 26,
+    dropEvery: 6,
+    par: 56,
     seed: 1716,
   },
   {
     n: 17,
     name: { ko: '황금 미로', en: 'Golden Maze' },
-    pattern: ['########', '#######', '###..###', '#######', '###..###', '#######', '###..###', '#######', '########', '#######'],
+    pattern: ['########', '#######', '###..###', '#######', '###..###', '#######', '###..###', '#######', '########'],
     colors: [PINK, RED, MINT, SKY, VIOLET, GOLD],
     mission: 'target',
     target: GOLD,
-    goal: 30,
-    waves: 42,
-    dropEvery: 0,
-    par: 109,
+    goal: 22,
+    waves: 28,
+    dropEvery: 6,
+    par: 90,
     seed: 1817,
   },
   {
     n: 18,
     name: { ko: '얼음 호수', en: 'Frozen Lake' },
-    pattern: ['..####..', '..####.', '..####..', '..####.', '..####..', '..####.', '..####..', '..####.', '..####..', '...##..'],
-    colors: [PINK, RED, MINT, SKY, VIOLET],
+    pattern: ['..####..', '..####.', '..####..', '..####.', '..####..', '..####.', '..####..', '..####.', '..####..', '..####.'],
+    colors: [PINK, RED, MINT, SKY, VIOLET, GOLD],
     mission: 'pop',
-    goal: 159,
-    waves: 42,
-    dropEvery: 0,
-    par: 75,
+    goal: 120,
+    waves: 30,
+    dropEvery: 6,
+    par: 54,
     seed: 1918,
   },
   {
@@ -298,23 +310,23 @@ export const STAGES: StageSpec[] = [
     pattern: [FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8, FULL7, FULL8, FULL7],
     colors: [PINK, RED, MINT, SKY, VIOLET, GOLD],
     mission: 'pop',
-    goal: 124,
-    waves: 44,
-    dropEvery: 0,
+    goal: 132,
+    waves: 32,
+    dropEvery: 5,
     par: 74,
     seed: 2019,
   },
   {
     n: 20,
     name: { ko: '왕관의 방', en: 'Crown Chamber' },
-    pattern: [FULL8, '*#*#*#*', FULL8, FULL7, '*#*#*#*#', FULL7, FULL8, FULL7, FULL8, FULL7],
-    colors: [PINK, RED, MINT, SKY, VIOLET],
+    pattern: [FULL8, '*#*#*#*', FULL8, '#*#*#*#', '*#*#*#*#', FULL7, FULL8, FULL7, FULL8, FULL7],
+    colors: [PINK, RED, MINT, SKY, VIOLET, GOLD],
     mission: 'rescue',
-    goal: 9,
-    waves: 44,
+    goal: 10,
+    waves: 34,
     waveTreasureEvery: 6,
-    dropEvery: 0,
-    par: 75,
+    dropEvery: 5,
+    par: 70,
     seed: 2120,
   },
 ];
@@ -340,12 +352,19 @@ export interface StageCell {
  *
  * The fill is a diagonal stripe (`col + 2·row`), which in this hex lattice never
  * puts two touching bubbles in the same colour, so the board opens as clean
- * singles and its colours stay in even shares. A second pass then nudges about
- * 40% of the cells to a neighbour's colour, but only when that makes a pair of
- * exactly two: pairs are the little gifts a first shot can pop, and refusing
- * every 3-cluster keeps anything from being dead on arrival.
+ * singles and its colours stay in even shares. A second pass then nudges cells
+ * to a neighbour's colour, but only when that makes a pair of exactly two:
+ * pairs are the little gifts a first shot can pop, and refusing every 3-cluster
+ * keeps anything from being dead on arrival.
+ *
+ * The pair pass is juicier on the early stages (62% of cells, two passes on
+ * stages 1~4) so the opening boards read as friendly clusters and almost every
+ * shot has a pop waiting; it settles to the original 42% by stage 9. The
+ * no-triple invariant never changes — a pair plus the shot bubble is the pop.
  */
 export function buildStageBoard(spec: StageSpec): StageCell[] {
+  const pairRate = spec.n <= 4 ? 0.62 : spec.n <= 8 ? 0.52 : 0.42;
+  const passes = spec.n <= 4 ? 2 : 1;
   const palette = spec.colors;
   const rng = createRng(spec.seed);
   const cells: StageCell[] = [];
@@ -382,17 +401,20 @@ export function buildStageBoard(spec: StageSpec): StageCell[] {
     return out;
   };
 
-  for (const cell of cells) {
-    if (rng.next() > 0.42) continue;
-    const around = neighbors(cell.row, cell.col)
-      .map(([row, col]) => byCell.get(cellKey(row, col)))
-      .filter((b): b is StageCell => Boolean(b));
-    if (around.length === 0) continue;
-    const target = around[Math.floor(rng.next() * around.length)];
-    if (target.color === cell.color) continue;
-    const before = cell.color;
-    cell.color = target.color;
-    if (clusterAt(cell).length !== 2) cell.color = before;
+  for (let pass = 0; pass < passes; pass++) {
+    for (const cell of cells) {
+      if (rng.next() > pairRate) continue;
+      if (pass > 0 && clusterAt(cell).length !== 1) continue;
+      const around = neighbors(cell.row, cell.col)
+        .map(([row, col]) => byCell.get(cellKey(row, col)))
+        .filter((b): b is StageCell => Boolean(b));
+      if (around.length === 0) continue;
+      const target = around[Math.floor(rng.next() * around.length)];
+      if (target.color === cell.color) continue;
+      const before = cell.color;
+      cell.color = target.color;
+      if (clusterAt(cell).length !== 2) cell.color = before;
+    }
   }
 
   // Keep the colours in even shares so a target stage can promise a count.

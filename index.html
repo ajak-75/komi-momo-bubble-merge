@@ -2,7 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
     <title>KOMI &amp; MOMO BUBBLE SHOOTER</title>
     <meta
       name="description"
@@ -50,201 +50,16 @@
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
   </head>
   <body>
-    <div class="app">
-      <div class="stage">
-        <div class="board" id="board">
-          <!-- ================================ hud =============================== -->
-          <header class="hud" id="hud">
-            <!-- Line 1: where I am, what I own. -->
-            <div class="hud-line hud-top">
-              <span class="stage-pill"><b id="stageValue">1</b><i id="stageMax">/20</i></span>
-              <span class="stage-name" id="stageName"></span>
-              <div class="wallet">
-                <span class="coin-chip" aria-hidden="true"><span>🪙</span><b id="coinValue">0</b></span>
-                <span class="item-chip" aria-hidden="true"><span>💣</span><b id="bombCount">0</b></span>
-                <span class="item-chip" aria-hidden="true"><span>🌈</span><b id="rainbowCount">0</b></span>
-                <button class="icon-btn" id="btnPause" type="button" data-i18n-aria="pause" aria-label="Pause">❙❙</button>
-              </div>
-            </div>
-            <!-- Line 2: the goal, and the only numbers that matter. -->
-            <div class="hud-line hud-mission" id="missionBar">
-              <span class="mission-ico" id="missionIcon" aria-hidden="true">◎</span>
-              <span class="mission-label" id="missionLabel">MISSION</span>
-              <b class="mission-count" id="missionCount">0/0</b>
-              <div class="mission-track" aria-hidden="true"><i id="missionFill"></i></div>
-              <span class="hud-score" id="scoreValue">0</span>
-            </div>
-          </header>
-
-          <div class="field" id="field">
-            <canvas id="gameCanvas" aria-label="KOMI & MOMO bubble shooter play field"></canvas>
-            <!-- Charged bubbles, right at the launcher where the thumb rests. -->
-            <div class="field-tools">
-              <button class="tool-btn" id="btnBomb" type="button" data-i18n-aria="bombName" aria-label="Bomb">
-                <span>💣</span><b id="toolBomb">0</b>
-              </button>
-              <button class="tool-btn" id="btnRainbow" type="button" data-i18n-aria="rainbowName" aria-label="Rainbow">
-                <span>🌈</span><b id="toolRainbow">0</b>
-              </button>
-            </div>
-          </div>
-
-          <!-- =============================== menu ============================== -->
-          <section class="overlay menu-screen" id="screenMenu">
-            <div class="menu-top">
-              <button class="chip" id="btnLang" type="button" data-i18n-aria="language" aria-label="Language">KO</button>
-              <button class="chip" id="btnSound" type="button">
-                <span class="chip-ico" id="soundIco">♪</span>
-                <span id="soundLabel" data-i18n="sfx">SFX</span>
-              </button>
-            </div>
-
-            <div class="menu-hero">
-              <h1 class="logo">
-                <span class="logo-komi">KOMI</span><span class="logo-amp">&amp;</span><span class="logo-momo">MOMO</span>
-              </h1>
-              <p class="logo-sub" data-i18n="title">BUBBLE SHOOTER</p>
-              <p class="tagline" data-i18n="tagline"></p>
-              <div class="bubble-strip" id="bubbleStrip" aria-hidden="true"></div>
-            </div>
-
-            <ul class="howto">
-              <li><span>①</span><p data-i18n="howTo1"></p></li>
-              <li><span>②</span><p data-i18n="howTo2"></p></li>
-              <li><span>③</span><p data-i18n="howTo3"></p></li>
-              <li><span>④</span><p data-i18n="howTo4"></p></li>
-            </ul>
-
-            <div class="menu-bottom">
-              <div class="road menu-road" id="menuRoad" aria-hidden="true"></div>
-              <p class="road-caption" id="roadCaption"></p>
-              <div class="menu-chips">
-                <div class="best-chip"><span data-i18n="best">BEST</span><b id="menuBest">0</b></div>
-                <div class="best-chip star-chip"><span data-i18n="starsTotal">STARS</span><b id="menuStars">0</b></div>
-                <div class="best-chip"><span data-i18n="stamps">STAMPS</span><b id="menuStamps">0</b></div>
-              </div>
-              <div class="wallet-row">
-                <span class="coin-chip big" aria-hidden="true"><span>🪙</span><b id="menuCoins">0</b></span>
-                <button class="shop-btn" id="btnBuyBomb" type="button">
-                  <span>💣</span><b id="menuBomb">0</b><i>🪙120</i>
-                </button>
-                <button class="shop-btn" id="btnBuyRainbow" type="button">
-                  <span>🌈</span><b id="menuRainbow">0</b><i>🪙300</i>
-                </button>
-              </div>
-              <p class="shop-hint" id="shopHint" data-i18n="shopHint"></p>
-              <button class="btn primary" id="btnPlay" type="button" data-i18n="play">PLAY</button>
-              <button class="btn ghost" id="btnContinue" type="button" hidden>
-                <span data-i18n="continueAt">CONTINUE</span>
-                <b id="continueStage">2</b>
-              </button>
-              <p class="about" data-i18n="about"></p>
-            </div>
-          </section>
-
-          <!-- ============================== pause ============================= -->
-          <div class="overlay center" id="screenPause" hidden>
-            <div class="panel small">
-              <h2 class="panel-title" data-i18n="paused">PAUSED</h2>
-              <div class="panel-actions">
-                <button class="btn primary" id="btnResume" type="button" data-i18n="resume">RESUME</button>
-                <button class="btn ghost" id="btnPauseRestart" type="button" data-i18n="restart">PLAY AGAIN</button>
-                <button class="btn ghost" id="btnPauseMenu" type="button" data-i18n="main">MAIN</button>
-              </div>
-              <div class="toggle-row">
-                <button class="chip" id="btnSfxPause" type="button">♪ SFX</button>
-                <button class="chip" id="btnBgmPause" type="button">♫ MUSIC</button>
-                <button class="chip" id="btnLangPause" type="button">KO</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- ============================ game over =========================== -->
-          <div class="overlay center" id="screenOver" hidden>
-            <div class="panel">
-              <h2 class="panel-title over-title" data-i18n="gameOver">GAME OVER</h2>
-              <p class="record-badge" id="recordBadge" hidden data-i18n="newRecord">NEW RECORD!</p>
-              <p class="over-reason" id="overReason" hidden></p>
-              <div class="stat-grid">
-                <div class="stat">
-                  <span data-i18n="finalScore">SCORE</span>
-                  <b id="finalScore">0</b>
-                </div>
-                <div class="stat">
-                  <span data-i18n="reached">STAGE</span>
-                  <b id="finalStage">1</b>
-                </div>
-              </div>
-              <div class="panel-actions">
-                <button class="btn primary" id="btnRestart" type="button" data-i18n="restart">PLAY AGAIN</button>
-                <button class="btn ghost" id="btnOverMenu" type="button" data-i18n="main">MAIN</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- =========================== stage clear ========================== -->
-          <div class="overlay center clear-screen" id="screenClear" hidden>
-            <div class="panel">
-              <!-- Why the stage ended, said first and said big. -->
-              <div class="reason-box" id="clearReason">
-                <p class="reason-line">
-                  <span data-i18n="reasonDone">CLEARED BY</span>
-                  <b id="clearReasonText"></b>
-                </p>
-                <p class="reason-line" id="shotBonusLine">
-                  <span data-i18n="shotBonusLabel">SHOT BONUS</span>
-                  <b id="clearShotBonus">+0</b>
-                </p>
-              </div>
-              <h2 class="panel-title clear-title" id="clearTitle" data-i18n="stageClear">STAGE CLEAR</h2>
-              <p class="grand-badge" id="grandBadge" hidden>🏆 <span id="grandBadgeText">GRAND CLEAR!</span></p>
-              <p class="clear-stage-line" id="clearStageLine">STAGE 1 / 20</p>
-              <div class="star-row" id="clearStars" aria-hidden="true">
-                <span data-word="쾅!">★</span><span data-word="쾅!">★</span><span data-word="쾅!">★</span>
-              </div>
-              <p class="clear-body" id="clearBody" data-i18n="stageClearBody"></p>
-              <div class="stat-grid">
-                <div class="stat">
-                  <span data-i18n="score">SCORE</span>
-                  <b id="clearScore">0</b>
-                </div>
-                <div class="stat">
-                  <span data-i18n="bonus">BONUS</span>
-                  <b id="clearBonus">0</b>
-                </div>
-                <div class="stat">
-                  <span data-i18n="starsTotal">STARS</span>
-                  <b id="clearStarTotal">0</b>
-                </div>
-              </div>
-              <div class="reward-line">
-                <span class="rl-label" data-i18n="rewardLabel">🎁 획득 보상</span>
-                <span class="rl-items" id="clearReward"></span>
-              </div>
-              <p class="star-reward" id="clearGauge"></p>
-              <div class="panel-actions">
-                <button class="btn primary" id="btnNextStage" type="button" data-i18n="nextStage">NEXT STAGE</button>
-                <button class="btn ghost" id="btnClearMenu" type="button" data-i18n="main">MAIN</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- the 2s beat between the last pop and the clear panel -->
-          <div class="mission-banner" id="missionBanner" hidden aria-live="polite">
-            <span class="mb-title" id="missionBannerTitle">🎉 미션 달성!</span>
-            <span class="mb-body" id="missionBannerBody"></span>
-          </div>
-
-          <div class="toast" id="toast" aria-live="polite"></div>
-        </div>
-      </div>
+    <!-- No HTML UI: the whole game — HUD, buttons, menus, panels — is one <canvas>. -->
+    <div class="app" id="app">
+      <canvas
+        id="gameCanvas"
+        aria-label="KOMI & MOMO bubble shooter play field"
+        tabindex="0"
+      ></canvas>
     </div>
 
     <script type="module" src="./src/main.ts"></script>
     <script src="./pwa.js?v=1"></script>
-    <div class="rotate-hint" id="rotateHint">
-      <span class="rotate-ico">⟳</span>
-      <p data-i18n="rotate">Rotate your phone to portrait</p>
-    </div>
   </body>
 </html>

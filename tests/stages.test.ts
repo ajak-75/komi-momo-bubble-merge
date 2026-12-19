@@ -34,19 +34,33 @@ describe('the twenty-stage road', () => {
       expect(stage.colors.length).toBeGreaterThanOrEqual(3);
       expect(stage.colors.length).toBeLessThanOrEqual(6);
       expect(new Set(stage.colors).size).toBe(stage.colors.length);
-      // A par is the shot count a ★★★ run is measured against: minutes of play,
-      // so it is far above the four shots a single static board used to last.
-      expect(stage.par).toBeGreaterThanOrEqual(20);
+      // A par is the shot count a ★★★ run is measured against: a 20-second
+      // opener on stage 1, a couple of minutes by the last act.
+      expect(stage.par).toBeGreaterThanOrEqual(10);
       expect(stage.par).toBeLessThanOrEqual(110);
-      // Only the wave feeds the board now; the old timed row drop is off.
-      expect(stage.dropEvery).toBe(0);
-      expect(stage.waves).toBeGreaterThanOrEqual(10);
-      // Enough bubbles for a 40-plus shot round, not a five-shot demo.
-      expect(supply(stage)).toBeGreaterThanOrEqual(220);
+      // Stages 1~3 are the safe warm-up (no forced row); the timer then turns on
+      // gently and tightens in bands: 4~8 · 11~9, 9~14 · 8~7, 15~20 · 6~5.
+      if (stage.n <= 3) {
+        expect(stage.dropEvery, `stage ${stage.n} dropEvery`).toBe(0);
+      } else if (stage.n <= 8) {
+        expect(stage.dropEvery, `stage ${stage.n} dropEvery`).toBeGreaterThanOrEqual(9);
+        expect(stage.dropEvery, `stage ${stage.n} dropEvery`).toBeLessThanOrEqual(11);
+      } else if (stage.n <= 14) {
+        expect(stage.dropEvery, `stage ${stage.n} dropEvery`).toBeGreaterThanOrEqual(7);
+        expect(stage.dropEvery, `stage ${stage.n} dropEvery`).toBeLessThanOrEqual(8);
+      } else {
+        expect(stage.dropEvery, `stage ${stage.n} dropEvery`).toBeGreaterThanOrEqual(5);
+        expect(stage.dropEvery, `stage ${stage.n} dropEvery`).toBeLessThanOrEqual(6);
+      }
+      expect(stage.waves).toBeGreaterThanOrEqual(5);
+      // Enough bubbles to feed the mission, never a five-shot demo.
+      expect(supply(stage)).toBeGreaterThanOrEqual(90);
     }
   });
 
-  it('opens on a roomy board, deeper as the road climbs', () => {
+  it('opens on a snappy board that grows deeper and more colourful as the road climbs', () => {
+    let prevRows = 0;
+    let prevColors = 0;
     for (const stage of STAGES) {
       const rows = stage.pattern.length;
       const cells = buildStageBoard(stage).length;
@@ -54,14 +68,41 @@ describe('the twenty-stage road', () => {
       // two rows above the danger line (checked below).
       expect(rows, `stage ${stage.n} rows`).toBeLessThanOrEqual(10);
       if (stage.n <= 3) {
+        // The opener: five to six rows, a quick 20~35 second win.
+        expect(rows, `stage ${stage.n} rows`).toBeGreaterThanOrEqual(5);
+        expect(rows, `stage ${stage.n} rows`).toBeLessThanOrEqual(6);
+        expect(cells, `stage ${stage.n} cells`).toBeGreaterThanOrEqual(38);
+      } else if (stage.n <= 8) {
+        expect(rows, `stage ${stage.n} rows`).toBeGreaterThanOrEqual(7);
+        expect(rows, `stage ${stage.n} rows`).toBeLessThanOrEqual(8);
+      } else if (stage.n <= 14) {
         expect(rows, `stage ${stage.n} rows`).toBeGreaterThanOrEqual(8);
-        expect(cells, `stage ${stage.n} cells`).toBeGreaterThanOrEqual(55);
-      } else if (stage.n <= 12) {
-        expect(rows, `stage ${stage.n} rows`).toBeGreaterThanOrEqual(9);
+        expect(rows, `stage ${stage.n} rows`).toBeLessThanOrEqual(9);
       } else {
-        expect(rows, `stage ${stage.n} rows`).toBeGreaterThanOrEqual(10);
+        expect(rows, `stage ${stage.n} rows`).toBeGreaterThanOrEqual(9);
+        expect(rows, `stage ${stage.n} rows`).toBeLessThanOrEqual(10);
       }
+      // Depth and palette never shrink along the road.
+      expect(rows, `stage ${stage.n} rows step`).toBeGreaterThanOrEqual(prevRows);
+      expect(stage.colors.length, `stage ${stage.n} colours step`).toBeGreaterThanOrEqual(prevColors);
+      prevRows = rows;
+      prevColors = stage.colors.length;
     }
+    // 3 → 4 → 5 → 6 colours across the road.
+    expect(stageSpec(1).colors.length).toBe(3);
+    expect(stageSpec(4).colors.length).toBe(4);
+    expect(stageSpec(9).colors.length).toBe(5);
+    expect(stageSpec(15).colors.length).toBe(6);
+  });
+
+  it('tightens the forced-row timer and mission size along the road', () => {
+    for (let n = 5; n <= TOTAL_STAGES; n++) {
+      expect(stageSpec(n).dropEvery, `stage ${n} timer`).toBeLessThanOrEqual(stageSpec(n - 1).dropEvery);
+    }
+    // The opener is a quick win; the last act asks for real work.
+    expect(stageSpec(1).goal).toBeLessThanOrEqual(45);
+    expect(supply(stageSpec(20))).toBeGreaterThan(supply(stageSpec(1)) * 2);
+    expect(stageSpec(14).goal).toBeGreaterThanOrEqual(stageSpec(4).goal);
   });
 
   it('leaves at least two rows of air above the danger line', () => {
@@ -114,11 +155,13 @@ describe('the twenty-stage road', () => {
         expect(stage.goal).toBeLessThanOrEqual(Math.floor(total / stage.colors.length));
       }
       if (stage.mission === 'pop') {
-        // A pop goal may ask for more bubbles than the board holds at once —
-        // the waves are what make it reachable — but never more than the stage
-        // can ever deal.
-        expect(stage.goal).toBeGreaterThan(cells.length);
+        // The opener can be finished on its own board; from stage 4 on a pop
+        // goal asks for more bubbles than the board holds at once — the waves
+        // (and the timer rows) are what make it reachable — but never more than
+        // the stage can ever deal.
         expect(stage.goal).toBeLessThanOrEqual(total - 8);
+        if (stage.n >= 4) expect(stage.goal, `stage ${stage.n} pop goal`).toBeGreaterThan(cells.length);
+        else expect(stage.goal, `stage ${stage.n} opener goal`).toBeLessThanOrEqual(cells.length);
       }
       if (stage.mission === 'rescue') {
         const treasures = cells.filter((cell) => cell.treasure).length;

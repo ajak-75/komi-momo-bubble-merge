@@ -119,15 +119,35 @@ describe('stage balance', () => {
         tight.shots,
         `stage ${stage.n} took ${tight.shots} shots against par ${stage.par}`,
       ).toBeLessThanOrEqual(stage.par + 2);
-      // The point of the rebuild: a round is minutes of shooting, not five taps.
-      expect(tight.shots, `stage ${stage.n} is still a short round`).toBeGreaterThanOrEqual(35);
-      expect(tight.shots, `stage ${stage.n} runs too long`).toBeLessThanOrEqual(120);
-      // And the ceiling really is what carries it.
-      expect(tight.fed, `stage ${stage.n} never saw a wave`).toBeGreaterThan(0);
+      // Stage 1~3 are the snappy hook (a quick win, no timer), the road then
+      // climbs to a couple of minutes of shooting by the last act.
+      if (stage.n <= 3) {
+        expect(tight.shots, `stage ${stage.n} opener is sluggish`).toBeLessThanOrEqual(24);
+        expect(tight.shots, `stage ${stage.n} opener is a one-tap demo`).toBeGreaterThanOrEqual(5);
+      } else if (stage.n <= 8) {
+        // Stages 4~8 are still brisk (a 20~60 second stage) but the timer is on.
+        expect(tight.shots, `stage ${stage.n} is still a short round`).toBeGreaterThanOrEqual(12);
+        expect(tight.shots, `stage ${stage.n} runs too long`).toBeLessThanOrEqual(140);
+        expect(tight.fed, `stage ${stage.n} never saw a wave`).toBeGreaterThan(0);
+      } else {
+        expect(tight.shots, `stage ${stage.n} is still a short round`).toBeGreaterThanOrEqual(24);
+        expect(tight.shots, `stage ${stage.n} runs too long`).toBeLessThanOrEqual(140);
+        // From stage 4 the wave supply is what carries the round.
+        expect(tight.fed, `stage ${stage.n} never saw a wave`).toBeGreaterThan(0);
+      }
       expect(starsFor(tight.shots, stage.par)).toBeGreaterThanOrEqual(1);
     }
     // eslint-disable-next-line no-console
     console.log(report.join('\n'));
+  });
+
+  it('makes the opening snappy and climbs in length along the road', () => {
+    const first = playStage(1, 160, TIGHTEST_FIELD);
+    const last = playStage(20, 160, TIGHTEST_FIELD);
+    expect(first.cleared).toBe(true);
+    expect(last.cleared).toBe(true);
+    expect(first.shots).toBeLessThanOrEqual(20);
+    expect(last.shots).toBeGreaterThan(first.shots * 2);
   });
 
   it('never lets a stage be lost without the player firing a shot', () => {

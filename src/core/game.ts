@@ -760,8 +760,17 @@ export class BubbleShooter {
       return;
     }
 
-    if (this.cfg.dropEvery > 0 && this.shotsUntilRow <= 0) this.dropRow();
-    this.maybeFeedWave();
+    // The forced-row timer (stage 4 and on) adds pace, not a cheap loss: it
+    // only slides a row while the stack still has three rows of air above the
+    // danger line — the same guard the wave feed uses — so the timer can never
+    // bury the player by itself. An overdue timer waits at zero and drops the
+    // moment a pop makes room. At most one fresh row arrives per shot.
+    let dropped = false;
+    if (this.cfg.dropEvery > 0 && this.shotsUntilRow <= 0 && this.rowsAboveLine() >= 3) {
+      this.dropRow();
+      dropped = true;
+    }
+    if (!dropped) this.maybeFeedWave();
     this.checkDeadline();
   }
 
