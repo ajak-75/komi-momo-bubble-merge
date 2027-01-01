@@ -920,6 +920,17 @@ export class Renderer {
     const points = trace.points;
     const tint = COLORS[game.current].glow;
 
+    // Where the shot is headed: the dashed landing preview, or the bubble a packed
+    // board would touch. The guide dots stop at the preview's rim instead of
+    // punching through it, and a wall-bounce chevron is not stacked on the circle.
+    const landCenter = cell
+      ? { x: cellX(cell.row, cell.col), y: cellY(cell.row, game.topRow, game.ceilingY) }
+      : trace.hitBubble
+        ? { x: trace.hitBubble.x, y: trace.hitBubble.y }
+        : null;
+    const blastRadius = game.blastRadius;
+    const blastCenter = game.currentSpecial === 'bomb' ? trace.hit : null;
+
     // dotted path, fading with distance
     let travelled = 0;
     const spacing = 26;
@@ -935,12 +946,16 @@ export class Renderer {
         const y = a.y + (b.y - a.y) * t01;
         const along = travelled + d;
         const fade = Math.max(0.18, 1 - along / Math.max(620, total * 1.25));
+        d += spacing;
+        // keep the landing preview circle and the bomb's blast ring clean: no dot
+        // inside them or kissing their rim
+        if (landCenter && Math.hypot(x - landCenter.x, y - landCenter.y) < BUBBLE_RADIUS + 4) continue;
+        if (blastCenter && Math.hypot(x - blastCenter.x, y - blastCenter.y) < blastRadius + 8) continue;
         ctx.globalAlpha = 0.85 * fade;
         ctx.fillStyle = tint;
         ctx.beginPath();
         ctx.arc(x, y, 5.2 - 1.4 * (1 - fade), 0, Math.PI * 2);
         ctx.fill();
-        d += spacing;
       }
       travelled += seg;
     }
@@ -976,6 +991,8 @@ export class Renderer {
     // a chevron at each wall bounce, so a double bounce is easy to read
     for (let i = 1; i <= trace.bounces && i < points.length - 1; i++) {
       const p = points[i];
+      // the preview circle already marks this spot; a chevron here would jam into its rim
+      if (landCenter && Math.hypot(p.x - landCenter.x, p.y - landCenter.y) < BUBBLE_RADIUS + 18) continue;
       const goingRight = p.x >= BOARD_WIDTH / 2;
       ctx.save();
       ctx.translate(p.x, p.y);
