@@ -131,6 +131,7 @@ export async function bootstrap(): Promise<void> {
   function showMenu(): void {
     screen = 'menu';
     paused = true;
+    ui.closeAlbum();
     hideToast();
     pendingClear = null;
     clearView = null;
@@ -318,6 +319,10 @@ export async function bootstrap(): Promise<void> {
   const actions: Record<string, () => void> = {
     play: () => startGame(1),
     continue: () => startGame(save.level),
+    freshStart: () => startGame(1),
+    albumShop: () => ui.openAlbum(),
+    sheetClose: () => ui.closeAlbum(),
+    sheetScrim: () => ui.closeAlbum(),
     pause: () => showPause(),
     resume: () => resume(),
     pauseRestart: () => startGame(game.level),
@@ -613,6 +618,7 @@ export async function bootstrap(): Promise<void> {
     if (e.key === 'Escape') {
       if (screen === 'game') showPause();
       else if (screen === 'pause') resume();
+      else if (screen === 'menu' && ui.albumOpen) ui.closeAlbum();
     }
   });
 
@@ -704,7 +710,7 @@ export async function bootstrap(): Promise<void> {
   let promoShown = false;
   function syncPromo(): void {
     if (!promoNav) return;
-    const anchor = screen === 'menu' ? ui.promoAnchor : null;
+    const anchor = screen === 'menu' && !ui.albumOpen ? ui.promoAnchor : null;
     if (!anchor) {
       if (promoShown) {
         promoNav.hidden = true;

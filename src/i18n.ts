@@ -7,6 +7,12 @@ export const STRINGS = {
   en: {
     title: 'BUBBLE SHOOTER',
     tagline: 'Aim, bounce, pop three of a kind.',
+    promise: 'Aim, shoot, pop three!',
+    continueGo: 'CONTINUE',
+    freshStart: 'START OVER',
+    albumShop: 'ALBUM · SHOP',
+    pang: 'POP ×3!',
+    close: 'CLOSE',
     play: 'PLAY',
     resume: 'RESUME',
     stage: 'STAGE',
@@ -114,6 +120,12 @@ export const STRINGS = {
   ko: {
     title: '버블 슈터',
     tagline: '조준하고, 튕기고, 같은 버블 3개를 터뜨려요.',
+    promise: '겨냥해서 쏘고 3개 터뜨려요!',
+    continueGo: '이어서 하기',
+    freshStart: '처음부터',
+    albumShop: '도감 · 상점',
+    pang: '3개 팡!',
+    close: '닫기',
     play: '플레이',
     resume: '계속하기',
     stage: '스테이지',
@@ -236,6 +248,11 @@ export function missionReason(lang: Lang, mission: Mission, goal: number): strin
   if (mission.kind === 'rescue') return `${missionUnit(lang, mission)} ${count} ${t(lang, 'reasonRescue')} ✓`;
   if (mission.kind === 'clear') return `${t(lang, 'reasonBoard')} ✓`;
   return `${missionUnit(lang, mission)} ${count} ${t(lang, 'reasonRemove')} ✓`;
+}
+
+/** The small "(10탄)" / "(Stage 10)" tail on the continue button. */
+export function continueTail(lang: Lang, stage: number): string {
+  return lang === 'ko' ? `(${stage}탄)` : `(Stage ${stage})`;
 }
 
 export type StringKey = keyof (typeof STRINGS)['en'];

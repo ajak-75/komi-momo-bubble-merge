@@ -14,6 +14,7 @@ import type { ColorId, Lang, Point, SpecialKind } from './core/types';
 import { t } from './i18n';
 import { LUXE } from './luxe';
 import { drawBombOrb, drawRainbowOrb } from './specialArt';
+import { drawLaunchDock } from './cannon';
 import { CanvasUi, HUD_H, clamp01, easeInOutCubic, easeOutBack, easeOutCubic, type UiState } from './ui';
 
 interface Particle {
@@ -578,7 +579,8 @@ export class Renderer {
     // and its drifting gold motes shine straight through, with no board behind
     // it to clutter the medallions and the PLAY button.
     if (ui && ui.screen === 'menu') {
-      this.drawVignette();
+      // Title screen: soft edge vignette only — no play-field frame rails or HUD shade.
+      this.drawVignette(false);
       this.ui.draw(ctx, ui, dt, this.worldH);
       return;
     }
@@ -618,7 +620,7 @@ export class Renderer {
   }
 
   /** Soft dark vignette at the edges of the canvas so the playfield pops. */
-  private drawVignette(): void {
+  private drawVignette(field = true): void {
     const ctx = this.ctx;
     const cx = this.viewLeft + this.viewWidth / 2;
     const cy = this.hud + (this.worldH - this.hud) * 0.46;
@@ -629,6 +631,7 @@ export class Renderer {
     g.addColorStop(1, 'rgba(4, 2, 10, 0.66)');
     ctx.fillStyle = g;
     ctx.fillRect(this.viewLeft - 10, -10, this.viewWidth + 20, this.worldH + 20);
+    if (!field) return;
     // faint top shade right under the HUD rail so the board reads as recessed
     const topShade = ctx.createLinearGradient(0, this.hud, 0, this.hud + 64);
     topShade.addColorStop(0, 'rgba(4, 2, 12, 0.38)');
@@ -1039,164 +1042,12 @@ export class Renderer {
     const px = game.launcherX;
     const py = game.launcherY;
     const R = BUBBLE_RADIUS;
-    const baseY = game.height - 72;
     const angle = game.angle;
 
-    /* ---- the launch dock: midnight-velvet plinth with a brushed-gold plate ---- */
-    ctx.save();
-    // soft grounded shadow
-    const shadow = ctx.createRadialGradient(px, baseY + 58, 8, px, baseY + 58, 170);
-    shadow.addColorStop(0, 'rgba(0, 0, 0, 0.6)');
-    shadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = shadow;
-    ctx.beginPath();
-    ctx.ellipse(px, baseY + 58, 170, 24, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    const pw = 236;
-    const ph = 70;
-    // plinth body
-    const plinth = ctx.createLinearGradient(0, baseY, 0, baseY + ph);
-    plinth.addColorStop(0, '#30205E');
-    plinth.addColorStop(0.45, '#1C123C');
-    plinth.addColorStop(1, '#0F0922');
-    roundRect(ctx, px - pw / 2, baseY, pw, ph, 30);
-    ctx.fillStyle = plinth;
-    ctx.fill();
-    // champagne-gold rim
-    const rim = ctx.createLinearGradient(0, baseY, 0, baseY + ph);
-    rim.addColorStop(0, 'rgba(251, 240, 210, 0.72)');
-    rim.addColorStop(0.5, 'rgba(230, 197, 126, 0.46)');
-    rim.addColorStop(1, 'rgba(138, 101, 38, 0.42)');
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = rim;
-    roundRect(ctx, px - pw / 2 + 0.75, baseY + 0.75, pw - 1.5, ph - 1.5, 29);
-    ctx.stroke();
-    // engraved inner inlay
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(251, 240, 210, 0.10)';
-    roundRect(ctx, px - pw / 2 + 6, baseY + 6, pw - 12, ph - 12, 24);
-    ctx.stroke();
-
-    // brushed-gold dock plate (elliptical brass band) sitting on the plinth
-    ctx.save();
-    ctx.beginPath();
-    ctx.ellipse(px, baseY + 13, pw / 2 - 22, 15, 0, 0, Math.PI * 2);
-    const brass = ctx.createLinearGradient(px - 96, 0, px + 96, 0);
-    brass.addColorStop(0, '#7A5820');
-    brass.addColorStop(0.22, '#C49B55');
-    brass.addColorStop(0.48, '#FBF0D2');
-    brass.addColorStop(0.62, '#F3D58E');
-    brass.addColorStop(0.84, '#B4883F');
-    brass.addColorStop(1, '#6E4E1A');
-    ctx.fillStyle = brass;
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(31, 17, 51, 0.55)';
-    ctx.stroke();
-    // engraved rings inside the plate
-    ctx.beginPath();
-    ctx.ellipse(px, baseY + 13, pw / 2 - 46, 8, 0, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(31, 17, 51, 0.42)';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(px, baseY + 12, pw / 2 - 56, 5, 0, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(251, 240, 210, 0.4)';
-    ctx.lineWidth = 0.9;
-    ctx.stroke();
-    ctx.restore();
-
-    // delicate engraved ring arcs around the muzzle (fixed to the turret)
-    ctx.save();
-    ctx.strokeStyle = 'rgba(230, 197, 126, 0.34)';
-    ctx.lineWidth = 1.3;
-    for (const [a0, a1] of [
-      [-2.62, -0.52],
-      [0.52, 2.62],
-    ] as const) {
-      ctx.beginPath();
-      ctx.arc(px, py, R + 29, a0, a1);
-      ctx.stroke();
-    }
-    // tiny diamond pips at the arc ends
-    for (const a of [-2.62, -0.52, 0.52, 2.62]) {
-      ctx.save();
-      ctx.translate(px + Math.cos(a) * (R + 29), py + Math.sin(a) * (R + 29));
-      ctx.rotate(Math.PI / 4);
-      ctx.fillStyle = 'rgba(230, 197, 126, 0.55)';
-      ctx.fillRect(-2.4, -2.4, 4.8, 4.8);
-      ctx.restore();
-    }
-    ctx.restore();
-
-    // soft champagne glow pooled where the loaded bubble rests
-    const pool = ctx.createRadialGradient(px, py + 8, 6, px, py + 8, R + 34);
-    pool.addColorStop(0, 'rgba(243, 213, 142, 0.16)');
-    pool.addColorStop(0.55, 'rgba(230, 197, 126, 0.06)');
-    pool.addColorStop(1, 'rgba(230, 197, 126, 0)');
-    ctx.fillStyle = pool;
-    ctx.beginPath();
-    ctx.arc(px, py + 8, R + 34, 0, Math.PI * 2);
-    ctx.fill();
-
-    // barrel points where the cannon aims; it kicks back on every shot
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(angle);
+    // The launch dock + bare barrel is the exact gameplay hardware, shared with the
+    // title screen through src/cannon.ts. The kick (recoil) rides along the barrel axis.
     const kick = Math.min(1, this.recoil * 0.55) * 26;
-    ctx.translate(0, kick);
-    const bLen = R + 44;
-    // midnight-velvet barrel
-    const barrel = ctx.createLinearGradient(-23, 0, 23, 0);
-    barrel.addColorStop(0, '#3C2A6C');
-    barrel.addColorStop(0.35, '#251848');
-    barrel.addColorStop(0.7, '#181036');
-    barrel.addColorStop(1, '#0E0822');
-    roundRect(ctx, -21, -bLen, 42, bLen, 17);
-    ctx.fillStyle = barrel;
-    ctx.fill();
-    // gold rails along the barrel edges
-    const railG = ctx.createLinearGradient(0, -bLen, 0, 0);
-    railG.addColorStop(0, '#F3D58E');
-    railG.addColorStop(0.5, 'rgba(216, 174, 95, 0.55)');
-    railG.addColorStop(1, 'rgba(196, 155, 85, 0.75)');
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = railG;
-    roundRect(ctx, -21, -bLen, 42, bLen, 17);
-    ctx.stroke();
-    // centre inlay line
-    ctx.beginPath();
-    ctx.moveTo(0, -bLen + 18);
-    ctx.lineTo(0, -R - 4);
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(230, 197, 126, 0.32)';
-    ctx.stroke();
-    // brushed-gold muzzle collar
-    const collar = ctx.createLinearGradient(-24, 0, 24, 0);
-    collar.addColorStop(0, '#7A5820');
-    collar.addColorStop(0.28, '#D8AE5F');
-    collar.addColorStop(0.5, '#FBF0D2');
-    collar.addColorStop(0.74, '#C49B55');
-    collar.addColorStop(1, '#6E4E1A');
-    roundRect(ctx, -24, -bLen - 4, 48, 17, 8.5);
-    ctx.fillStyle = collar;
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(31, 17, 51, 0.42)';
-    ctx.stroke();
-    // brass recoil plate at the root of the barrel (peeks out under the bubble)
-    const plate = ctx.createLinearGradient(0, -30, 0, 2);
-    plate.addColorStop(0, '#F3D58E');
-    plate.addColorStop(0.55, '#C49B55');
-    plate.addColorStop(1, '#8A6526');
-    roundRect(ctx, -34, -28, 68, 30, 12);
-    ctx.fillStyle = plate;
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(31, 17, 51, 0.45)';
-    ctx.stroke();
-    ctx.restore();
+    drawLaunchDock(ctx, { x: px, y: py, angle, recoil: kick });
 
     // muzzle flash: a champagne ring right after a launch
     if (this.muzzleFlash > 0) {

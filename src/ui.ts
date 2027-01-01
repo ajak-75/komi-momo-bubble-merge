@@ -12,13 +12,14 @@
  * of each frame, after the board and the vignette.
  */
 
-import { BOMB_PRICE, COLOR_ORDER, RAINBOW_PRICE, type CharId } from './core/config';
+import { BOMB_PRICE, RAINBOW_PRICE, type CharId } from './core/config';
 import type { MissionKind } from './core/missions';
 import { UNLOCKS } from './core/unlocks';
 import type { ColorId, SpecialKind } from './core/types';
-import { t } from './i18n';
+import { continueTail, t } from './i18n';
 import { LUXE } from './luxe';
 import { drawBombOrb, drawRainbowOrb } from './specialArt';
+import { drawLaunchDock } from './cannon';
 
 /** World units reserved at the top of the canvas for the in-game HUD rail. */
 export const HUD_H = 136;
@@ -199,6 +200,8 @@ interface ButtonOpts {
   glow?: boolean;
   sub?: string;
   spacing?: number;
+  /** A smaller trailing note on the same line, e.g. "(10탄)" after "이어서 하기". */
+  tail?: string;
 }
 
 export class CanvasUi {
@@ -226,6 +229,9 @@ export class CanvasUi {
   private cssScale = 0.5;
   /** Centre of the title footer's HTML promo link row in canvas-world units; null off the menu. */
   promoAnchor: { x: number; y: number } | null = null;
+  /** The "도감 · 상점" bottom sheet (menu only): open flag + slide-in progress. */
+  private albumOpenFlag = false;
+  private sheetT = 0;
 
   attach(bank: SpriteBank): void {
     this.sprites = bank;
@@ -241,6 +247,23 @@ export class CanvasUi {
 
   setLandscape(on: boolean): void {
     this.landscape = on;
+  }
+
+  /** True while the title screen's "도감 · 상점" sheet is open. */
+  get albumOpen(): boolean {
+    return this.albumOpenFlag;
+  }
+
+  openAlbum(): void {
+    if (!this.albumOpenFlag) {
+      this.albumOpenFlag = true;
+      this.sheetT = 0;
+    }
+  }
+
+  closeAlbum(): void {
+    this.albumOpenFlag = false;
+    this.sheetT = 0;
   }
 
   /* --------------------------------------------------------------- pointer */
@@ -344,7 +367,10 @@ export class CanvasUi {
       this.enterT = 0;
       this.stampedCount = 0;
       this.kickT = 99;
+      this.albumOpenFlag = false;
+      this.sheetT = 0;
     }
+    if (this.albumOpenFlag) this.sheetT = Math.min(1, this.sheetT + step / 0.2);
     this.enterT += step;
     this.kickT += step;
     this.swapPulseT += step;
@@ -956,9 +982,12 @@ export class CanvasUi {
     ctx.font = `800 ${size}px ${FONT}`;
     const textW = o.label ? ctx.measureText(o.label).width : 0;
     ctx.restore();
+    const tailSize = Math.max(10, Math.round(size * 0.74));
+    const tailW = o.tail ? this.measure(ctx, o.tail, tailSize, 700) : 0;
+    const tailGap = o.tail ? Math.max(6, Math.round(size * 0.2)) : 0;
     const iconSize = Math.min(r.h * 0.5, size * 0.9);
-    const iconGap = o.label && o.icon ? 10 : 0;
-    const contentW = (o.icon ? iconSize : 0) + (o.icon && o.label ? iconGap : 0) + textW;
+    const iconGap = o.label && o.icon ? 12 : 0;
+    const contentW = (o.icon ? iconSize : 0) + (o.icon && o.label ? iconGap : 0) + textW + tailGap + tailW;
     let tx = cx - contentW / 2;
     if (o.icon) {
       const ix = tx + iconSize / 2;
@@ -981,6 +1010,9 @@ export class CanvasUi {
         1,
         o.style === 'primary' ? 'rgba(255, 248, 224, 0.32)' : undefined,
       );
+    }
+    if (o.tail) {
+      this.label(ctx, o.tail, tx + textW + tailGap, cy - (o.sub ? 6 : 0) + 1, tailSize, 700, color, 'left', 0.74);
     }
     if (o.sub) {
       this.label(ctx, o.sub, cx, cy + size * 0.72, 15, 700, 'rgba(251, 246, 236, 0.62)', 'center');
@@ -1133,20 +1165,38 @@ export class CanvasUi {
     this.label(ctx, `/${s.totalStages}`, tx + wn + 3, row1 + 6, 14, 700, C.muted, 'left');
     this.label(ctx, this.fit(ctx, s.stageName, 130, 21, 700), 110, row1, 21, 700, C.text);
 
-    // coin chip
-    const coin: Rect = { x: 250, y: row1 - 19, w: 88, h: 38 };
+    // coin chip — widens with the number so 5-6 digit balances (24,160 · 99,999)
+    // never ellipsize to "24,…"; very long balances step the type down a size or two.
+    const COIN_X = 250;
+    const COIN_TEXT_MAX = 62; // world units: 5-6 digits fit at full 19px; the chip can grow to 108
+    let coinSize = 19;
+    let coinTxt = this.num(s.coins);
+    let coinTxtW = this.measure(ctx, coinTxt, coinSize, 800);
+    while (coinTxtW > COIN_TEXT_MAX && coinSize > 13) {
+      coinSize -= 1;
+      coinTxtW = this.measure(ctx, coinTxt, coinSize, 800);
+    }
+    if (coinTxtW > COIN_TEXT_MAX) {
+      // 10-digit fortunes: compact ("1.2B") instead of an ellipsis
+      const v = Math.floor(s.coins);
+      coinTxt = v >= 1e9 ? `${(v / 1e9).toFixed(1)}B` : `${(v / 1e6).toFixed(1)}M`;
+      coinSize = 19;
+      coinTxtW = this.measure(ctx, coinTxt, coinSize, 800);
+    }
+    const coinW = Math.max(88, Math.min(108, Math.ceil(34 + coinTxtW + 14)));
+    const coin: Rect = { x: COIN_X, y: row1 - 19, w: coinW, h: 38 };
     this.chip(ctx, coin, 19, 'rgba(46, 32, 18, 0.72)', 'rgba(230, 197, 126, 0.46)');
     this.iconCoin(ctx, coin.x + 20, row1, 10.5);
-    this.goldLabel(ctx, this.fit(ctx, this.num(s.coins), 46, 19, 800), coin.x + 34, row1 + 1, 19, 800, 'left');
+    this.goldLabel(ctx, coinTxt, coin.x + 34, row1 + 1, coinSize, 800, 'left');
 
-    // star chip
-    const star: Rect = { x: 344, y: row1 - 19, w: 74, h: 38 };
+    // star chip — follows the coin chip so the wider coin never collides
+    const star: Rect = { x: coin.x + coin.w + 6, y: row1 - 19, w: 74, h: 38 };
     this.chip(ctx, star, 19, 'rgba(22, 14, 42, 0.78)', 'rgba(230, 197, 126, 0.32)');
     this.iconStar(ctx, star.x + 19, row1, 10.5);
     this.goldLabel(ctx, this.fit(ctx, this.num(s.totalStars), 36, 19, 800), star.x + 33, row1 + 1, 19, 800, 'left');
 
     // tension badge: the visible difficulty dial (forced-row timer)
-    const badge: Rect = { x: 424, y: row1 - 19, w: 138, h: 38 };
+    const badge: Rect = { x: star.x + star.w + 6, y: row1 - 19, w: 138, h: 38 };
     if (s.dropEvery <= 0) {
       this.chip(ctx, badge, 19, 'rgba(22, 14, 42, 0.78)', 'rgba(230, 197, 126, 0.36)');
       const txt = t(s.lang, 'safe');
@@ -1462,7 +1512,7 @@ export class CanvasUi {
     ctx.restore();
   }
 
-  private drawToast(ctx: CanvasRenderingContext2D, s: UiState, worldH: number): void {
+  private drawToast(ctx: CanvasRenderingContext2D, s: UiState, worldH: number, yOverride?: number): void {
     const toast = s.toast;
     if (!toast) return;
     if (toast.text !== this.toastKey) {
@@ -1472,7 +1522,7 @@ export class CanvasUi {
     this.toastT += 0.016;
     const inK = easeOutBack(clamp01(this.toastT / 0.28));
     const outK = clamp01(toast.left / 0.25);
-    const y = worldH - 310;
+    const y = yOverride ?? worldH - 310;
     const w = Math.min(640, Math.max(240, this.measure(ctx, toast.text, 21, 700) + 64));
     ctx.save();
     ctx.globalAlpha = clamp01(this.toastT / 0.12) * outK;
@@ -1496,271 +1546,445 @@ export class CanvasUi {
   /* ------------------------------------------------------------------ menu */
 
   private drawMenu(ctx: CanvasRenderingContext2D, s: UiState, H: number): void {
-    // The renderer leaves the board off in the menu, so the midnight velvet
-    // backdrop and its drifting gold motes shine straight through. Only a soft
-    // legibility veil and a warm champagne halo sit behind the content.
+    // 0.5-second title screen: the title, ONE aim-&-pop scene with the real gameplay
+    // launch dock, ONE champagne-gold CTA, a slim sub row (처음부터 · 도감 · 상점) and
+    // the HTML promo pills at the foot. Everything else (how-to, 20-stage road, stats,
+    // character album, coin shop) lives inside the "도감 · 상점" sheet.
     const sc = ctx.createLinearGradient(0, 0, 0, H);
-    sc.addColorStop(0, 'rgba(8, 4, 20, 0.46)');
-    sc.addColorStop(0.42, 'rgba(8, 4, 20, 0.10)');
-    sc.addColorStop(1, 'rgba(6, 3, 16, 0.56)');
+    sc.addColorStop(0, 'rgba(8, 4, 20, 0.34)');
+    sc.addColorStop(0.42, 'rgba(8, 4, 20, 0.06)');
+    sc.addColorStop(1, 'rgba(6, 3, 16, 0.46)');
     ctx.fillStyle = sc;
     ctx.fillRect(0, 0, 720, H);
-    const halo = ctx.createRadialGradient(360, this.safeTop + 150, 12, 360, this.safeTop + 150, 340);
-    halo.addColorStop(0, 'rgba(243, 213, 142, 0.14)');
-    halo.addColorStop(0.5, 'rgba(120, 78, 180, 0.08)');
+    const top = this.safeTop;
+    const halo = ctx.createRadialGradient(360, top + 250, 12, 360, top + 250, 380);
+    halo.addColorStop(0, 'rgba(243, 213, 142, 0.15)');
+    halo.addColorStop(0.5, 'rgba(120, 78, 180, 0.09)');
     halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = halo;
-    ctx.fillRect(0, this.safeTop, 720, 480);
+    ctx.fillRect(0, top, 720, 660);
 
-    const top = this.safeTop;
     const enter = (i: number, back = false) => {
-      const k = clamp01((this.enterT - 0.04 - i * 0.045) / 0.36);
+      const k = clamp01((this.enterT - 0.03 - i * 0.05) / 0.36);
       return {
         a: clamp01(k * 1.7),
-        dy: (1 - easeOutCubic(k)) * 24,
-        sc: back ? 0.88 + 0.12 * easeOutBack(k) : 1,
+        dy: (1 - easeOutCubic(k)) * 22,
+        sc: back ? 0.9 + 0.1 * easeOutBack(k) : 1,
       };
     };
 
-    // top chips
+    // ---- top bar: language selector (left) · crisp sound button (right)
     {
       const e = enter(0);
+      const barTop = top + 30;
       ctx.save();
-      ctx.globalAlpha = e.a;
-      this.button(ctx, 'lang', { x: 20, y: top + 16, w: 88, h: 46 }, {
-        style: 'chip',
-        label: s.lang === 'ko' ? 'EN' : 'KO',
-        size: 21,
-        radius: 23,
-      });
-      this.button(ctx, 'sound', { x: 720 - 20 - 196, y: top + 16, w: 196, h: 46 }, {
-        style: 'chip',
-        label: `${t(s.lang, s.sfx ? 'sfxOn' : 'sfxOff')}`,
-        size: 20,
-        radius: 23,
-        dim: false,
-      });
+      ctx.globalAlpha *= e.a;
+      ctx.translate(0, e.dy);
+      // language pill: current code + chevron
+      const langLabel = s.lang === 'ko' ? 'KO' : 'EN';
+      const lw = this.measure(ctx, langLabel, 23, 800) + 2 * langLabel.length;
+      const pill: Rect = { x: 36, y: barTop, w: 24 + lw + 10 + 17 + 20, h: 59 };
+      this.hits.push({ id: 'lang', kind: 'rect', x: pill.x - 6, y: pill.y - 10, w: pill.w + 12, h: pill.h + 20, r: 0 });
+      const ls = this.spring('lang');
+      const pcx = pill.x + pill.w / 2;
+      const pcy = pill.y + pill.h / 2;
+      ctx.save();
+      ctx.translate(pcx, pcy);
+      ctx.scale(ls.value, ls.value);
+      ctx.translate(-pcx, -pcy);
+      this.chip(ctx, pill, 29.5, 'rgba(18, 11, 46, 0.62)', 'rgba(243, 213, 142, 0.45)');
+      this.label(ctx, langLabel, pill.x + 24, pcy + 1, 23, 800, C.text);
+      this.iconChevron(ctx, pill.x + pill.w - 22, pcy + 1, 8, C.gold1);
+      ctx.restore();
+
+      // crisp sound icon button (no long text pill)
+      const bcx = 720 - 36 - 37;
+      const bcy = barTop + 37;
+      this.hits.push({ id: 'sound', kind: 'circle', x: bcx, y: bcy, w: 0, h: 0, r: 48 });
+      const ss = this.spring('sound');
+      ctx.save();
+      ctx.translate(bcx, bcy);
+      ctx.scale(ss.value, ss.value);
+      ctx.beginPath();
+      ctx.arc(0, 0, 37, 0, TAU);
+      ctx.fillStyle = 'rgba(18, 11, 46, 0.62)';
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = s.sfx ? 'rgba(243, 213, 142, 0.5)' : 'rgba(243, 213, 142, 0.26)';
+      ctx.stroke();
+      this.iconSound(ctx, 0, 0, 18, s.sfx);
+      ctx.restore();
       ctx.restore();
     }
 
-    // ---- measure the stack
-    const howtoTexts = [t(s.lang, 'howTo1'), t(s.lang, 'howTo2'), t(s.lang, 'howTo3'), t(s.lang, 'howTo4')];
-    const howtoRows = howtoTexts.map((txt) => this.wrap(ctx, txt, 536, 19.5, 500));
-    const howtoH = 24 + howtoRows.reduce((a, lines) => a + lines.length * 27 + 12, 0) + 2;
-    const logoH = 258;
-    const roadH = 68;
-    const statsH = 46;
-    const collectH = 86;
-    const walletH = 56;
-    const hintH = 24;
-    const playH = 86;
-    const contH = 72;
-    // The footer is now the HTML promo link row (Ajak Studio ↗ · Ajak ↗) laid over the canvas.
-    // Reserve a band tall enough for its 44px touch target plus breathing room, expressed in
-    // world units so the canvas buttons above never touch the pills' hit area.
-    const PROMO_BAND_CSS = 56;
-    const aboutH = Math.max(24, Math.ceil(PROMO_BAND_CSS / this.cssScale));
-    const hasCont = s.canContinue;
-    const gapCount = hasCont ? 11 : 10;
-    const fixed = logoH + howtoH + roadH + statsH + collectH + walletH + hintH + playH + (hasCont ? contH : 0) + aboutH;
-    const startTop = top + 84;
-    const bottomPad = 16;
-    const slack = Math.max(0, H - startTop - bottomPad - fixed);
-    const gap = 12 + Math.max(0, Math.min(22, slack / gapCount - 12));
-    let y = startTop + Math.max(0, Math.min(18, (slack - gap * gapCount) * 0.35));
-    const pos: Record<string, number> = {};
-    const place = (name: string, h: number) => {
-      pos[name] = y;
-      y += h + gap;
-    };
-    place('logo', logoH);
-    place('howto', howtoH);
-    place('road', roadH);
-    place('stats', statsH);
-    place('collect', collectH);
-    place('wallet', walletH);
-    place('hint', hintH);
-    place('play', playH);
-    if (hasCont) place('continue', contH);
-    place('about', aboutH);
-
-    // ---- logo block: ivory-rose · champagne gold · ivory-lilac
+    // ---- title block
+    const titleTop = top + 155;
+    const hasSub = s.lang === 'ko';
+    const eyebrowH = 23;
+    const gap1 = 18;
+    const logoH = 102;
+    const gap2 = 17;
+    const subH = 20;
+    const gap3 = 26;
+    const promiseH = 42;
+    const titleH = eyebrowH + gap1 + logoH + gap2 + (hasSub ? subH + gap3 : 0) + promiseH;
     {
       const e = enter(1, true);
-      const ly = pos.logo;
       ctx.save();
-      ctx.globalAlpha = e.a;
+      ctx.globalAlpha *= e.a;
       ctx.translate(0, e.dy);
-      ctx.translate(360, ly + 54);
-      ctx.scale(e.sc, e.sc);
-      ctx.translate(-360, -(ly + 54));
-      // KOMI & MOMO
-      const parts: Array<[string, string, string, string]> = [
-        ['KOMI', '#FBE8EE', '#E4AEBF', 'rgba(243, 213, 142, 0.30)'],
-        [' & ', '#F3D58E', '#C49B55', 'rgba(243, 213, 142, 0.45)'],
-        ['MOMO', '#F1ECFA', '#C2B0E8', 'rgba(230, 197, 126, 0.30)'],
-      ];
-      ctx.save();
-      ctx.font = `900 76px ${FONT}`;
-      ctx.textBaseline = 'middle';
-      ctx.textAlign = 'left';
-      const widths = parts.map(([str]) => ctx.measureText(str).width);
-      const totalW = widths.reduce((a, b) => a + b, 0);
-      let px = 360 - totalW / 2;
-      parts.forEach(([str, colLight, colDeep, glow], i) => {
+      let ty = titleTop;
+      this.gradientSpaced(ctx, 'KOMI & MOMO', 360, ty + eyebrowH / 2, 23, 800, 8.2, ['#FFF3DA', '#F6CFD4', '#E9C9F2']);
+      ty += eyebrowH + gap1;
+      {
+        const logo = t(s.lang, 'title').toUpperCase();
+        let logoSize = 96;
+        while (this.measure(ctx, logo, logoSize, 900) > 640 && logoSize > 40) logoSize -= 2;
         ctx.save();
-        ctx.lineWidth = 10;
-        ctx.lineJoin = 'round';
-        ctx.strokeStyle = 'rgba(8, 4, 20, 0.74)';
-        ctx.strokeText(str, px, ly + 52);
-        ctx.shadowColor = glow;
-        ctx.shadowBlur = 18;
-        const grad = ctx.createLinearGradient(0, ly + 14, 0, ly + 90);
-        grad.addColorStop(0, '#FFFCF5');
-        grad.addColorStop(0.42, colLight);
-        grad.addColorStop(1, colDeep);
-        ctx.fillStyle = grad;
-        ctx.fillText(str, px, ly + 52);
+        ctx.translate(360, ty + logoH / 2);
+        ctx.scale(e.sc, e.sc);
+        ctx.translate(-360, -(ty + logoH / 2));
+        ctx.save();
+        ctx.font = `900 ${logoSize}px ${FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = 'rgba(20, 10, 60, 0.7)';
+        ctx.shadowBlur = 24;
+        ctx.shadowOffsetY = 6;
+        const lg = ctx.createLinearGradient(0, ty + logoH / 2 - logoSize * 0.5, 0, ty + logoH / 2 + logoSize * 0.5);
+        lg.addColorStop(0, '#FFF9E0');
+        lg.addColorStop(0.38, '#F7DD9E');
+        lg.addColorStop(0.68, '#DEB76A');
+        lg.addColorStop(1, '#B58A45');
+        ctx.fillStyle = lg;
+        ctx.fillText(logo, 360, ty + logoH / 2 + 2);
         ctx.restore();
-        px += widths[i];
-      });
-      ctx.restore();
-      // BUBBLE SHOOTER / 버블 슈터 with art-deco hairline flourishes
-      const titleStr = t(s.lang, 'title').toUpperCase();
-      this.spaced(ctx, titleStr, 360, ly + 112, 24, 800, C.gold2, 5);
-      let tW = 0;
-      ctx.save();
-      ctx.font = `800 24px ${FONT}`;
-      for (const ch of titleStr) tW += ctx.measureText(ch).width + 5;
-      ctx.restore();
-      tW -= 5;
-      for (const dir of [-1, 1]) {
-        const x0 = 360 + dir * (tW / 2 + 18);
-        const x1 = 360 + dir * Math.min(320, tW / 2 + 138);
-        const lg = ctx.createLinearGradient(x0, 0, x1, 0);
-        lg.addColorStop(0, 'rgba(230, 197, 126, 0.78)');
-        lg.addColorStop(1, 'rgba(230, 197, 126, 0)');
-        ctx.strokeStyle = lg;
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(x0, ly + 112);
-        ctx.lineTo(x1, ly + 112);
-        ctx.stroke();
-        ctx.save();
-        ctx.translate(x0, ly + 112);
-        ctx.rotate(Math.PI / 4);
-        ctx.fillStyle = 'rgba(243, 213, 142, 0.88)';
-        ctx.fillRect(-2.5, -2.5, 5, 5);
         ctx.restore();
       }
-      // tagline
-      const tag = this.wrap(ctx, t(s.lang, 'tagline'), 600, 21, 500);
-      tag.forEach((line, i) => this.label(ctx, line, 360, ly + 148 + i * 27, 21, 500, C.muted, 'center'));
-      // six bubbles bobbing
-      const bobY = ly + 218;
-      const n = COLOR_ORDER.length;
-      const step = 72;
-      const x0 = 360 - ((n - 1) * step) / 2;
-      for (let i = 0; i < n; i++) {
-        const bob = Math.sin(this.time * 2.2 + i * 0.55) * 5;
-        const sz = 62 + Math.sin(this.time * 2.2 + i * 0.55) * 2;
-        ctx.save();
-        ctx.fillStyle = 'rgba(2, 1, 8, 0.45)';
-        ctx.beginPath();
-        ctx.ellipse(x0 + i * step, bobY + 34, 24, 6, 0, 0, TAU);
-        ctx.fill();
-        ctx.restore();
-        this.bubbleImg(ctx, COLOR_ORDER[i], x0 + i * step, bobY + bob, sz);
+      ty += logoH + gap2;
+      if (hasSub) {
+        this.spaced(ctx, 'BUBBLE SHOOTER', 360, ty + subH / 2, 20, 700, '#C6B4EA', 7.2);
+        ty += subH + gap3;
       }
+      // one-line action promise
+      this.label(ctx, t(s.lang, 'promise'), 360, ty + promiseH / 2, 32, 700, LUXE.sheen, 'center', 1, 'rgba(6, 3, 22, 0.55)');
       ctx.restore();
     }
 
-    // ---- how-to card: dark velvet glass with gold number medallions
+    // ---- layout anchors (bottom-up): promo band · sub row · CTA · cue scene
+    const PROMO_BAND_CSS = 56;
+    const aboutH = Math.max(24, Math.ceil(PROMO_BAND_CSS / this.cssScale));
+    const footerCenterY = H - 16 - aboutH / 2;
+    const footerTop = footerCenterY - aboutH / 2;
+    const hasCont = s.canContinue;
+    const subRowH = 66;
+    const subBottom = footerTop - 22;
+    const subTop = subBottom - subRowH;
+    const ctaH = 111;
+    const ctaTop = subTop - 24 - ctaH;
+    const cueTop = titleTop + titleH;
+    const cueBottom = ctaTop - 26;
+    const cueH = Math.max(120, cueBottom - cueTop);
+    const SCENE_TOP = 480;
+    const SCENE_BOTTOM = 120;
+    const SCENE_H = SCENE_TOP + SCENE_BOTTOM;
+    const sceneScale = Math.min(1, cueH / SCENE_H);
+    const pivotX = 360;
+    const pivotY = cueTop + (cueH - SCENE_H * sceneScale) / 2 + SCENE_TOP * sceneScale;
+
+    // ---- the aim & pop scene: ceiling trio + real launch-dock cannon + aim dots + "3개 팡!"
     {
       const e = enter(2);
-      const hy = pos.howto;
       ctx.save();
-      ctx.globalAlpha = e.a;
+      ctx.globalAlpha *= e.a;
       ctx.translate(0, e.dy);
-      this.chip(ctx, { x: 36, y: hy, w: 648, h: howtoH }, 22, 'rgba(22, 14, 42, 0.62)', 'rgba(230, 197, 126, 0.34)');
-      let ry = hy + 20;
-      howtoRows.forEach((lines, i) => {
-        const cy = ry + 13;
-        const g = ctx.createLinearGradient(0, cy - 13, 0, cy + 13);
-        g.addColorStop(0, '#FBF0D2');
-        g.addColorStop(0.55, '#E6C57E');
-        g.addColorStop(1, '#B4883F');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(70, cy, 13, 0, TAU);
-        ctx.fill();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = 'rgba(31, 17, 51, 0.45)';
-        ctx.stroke();
-        this.label(ctx, String(i + 1), 70, cy + 1, 16, 900, LUXE.plumInk, 'center');
-        lines.forEach((line, li) => this.label(ctx, line, 96, ry + 13 + li * 27, 19.5, 500, 'rgba(251, 246, 236, 0.86)'));
-        ry += lines.length * 27 + 12;
+      this.drawMenuScene(ctx, pivotX, pivotY, sceneScale, s);
+      ctx.restore();
+    }
+
+    // ---- CTA: ONE prominent champagne-gold button
+    {
+      const e = enter(3, true);
+      ctx.save();
+      ctx.globalAlpha *= e.a;
+      ctx.translate(0, e.dy);
+      ctx.translate(360, ctaTop + ctaH / 2);
+      ctx.scale(e.sc, e.sc);
+      ctx.translate(-360, -(ctaTop + ctaH / 2));
+      const r: Rect = { x: 37, y: ctaTop, w: 646, h: ctaH };
+      this.button(ctx, hasCont ? 'continue' : 'play', r, {
+        style: 'primary',
+        label: hasCont ? t(s.lang, 'continueGo') : t(s.lang, 'play'),
+        tail: hasCont ? continueTail(s.lang, s.continueStage) : undefined,
+        size: 37,
+        radius: ctaH / 2,
+        icon: (c, x, y, rr) => tri(c, x + 2, y, rr * 1.05, Math.PI / 2),
       });
       ctx.restore();
     }
 
-    // ---- the 20-stage road on a thin velvet-glass rail
+    // ---- sub row: "처음부터" text link (progress only) + "도감 · 상점 ⌄" pill
     {
-      const e = enter(3);
-      const ry = pos.road;
+      const e = enter(4);
+      const pillLabel = t(s.lang, 'albumShop');
+      const pillTextW = this.measure(ctx, pillLabel, 24, 700);
+      const pillW = 28 + 26 + 12 + pillTextW + 10 + 16 + 24;
+      const linkLabel = t(s.lang, 'freshStart');
+      const linkW = hasCont ? this.measure(ctx, linkLabel, 25, 600) : 0;
+      const gap = 30;
+      const total = (hasCont ? linkW + gap : 0) + pillW;
+      let lx = 360 - total / 2;
+      const cy = subTop + subRowH / 2;
       ctx.save();
-      ctx.globalAlpha = e.a;
+      ctx.globalAlpha *= e.a;
       ctx.translate(0, e.dy);
-      this.chip(ctx, { x: 24, y: ry - 4, w: 672, h: 36 }, 18, 'rgba(22, 14, 42, 0.55)', 'rgba(230, 197, 126, 0.20)');
-      const n = 20;
-      const gapT = 4;
-      const totalW = 624;
-      const tickW = (totalW - (n - 1) * gapT) / n;
-      for (let i = 0; i < n; i++) {
-        const st = s.stars[i] ?? 0;
-        const now = i + 1 === s.continueStage;
-        const x = 36 + i * (tickW + gapT);
-        const h = now ? 14 : 7;
-        const yTop = ry + 14 - h / 2;
+      if (hasCont) {
+        this.hits.push({ id: 'freshStart', kind: 'rect', x: lx - 14, y: cy - 33, w: linkW + 28, h: 66, r: 0 });
+        const sp = this.spring('freshStart');
         ctx.save();
-        if (now) {
-          ctx.shadowColor = 'rgba(243, 213, 142, 0.9)';
-          ctx.shadowBlur = 10;
-          ctx.fillStyle = '#FBF0D2';
-        } else if (st > 0) {
-          const gg = ctx.createLinearGradient(0, yTop, 0, yTop + h);
-          if (st >= 3) {
-            gg.addColorStop(0, '#FBF0D2');
-            gg.addColorStop(1, '#E6C57E');
-          } else {
-            gg.addColorStop(0, '#D8AE5F');
-            gg.addColorStop(1, '#A67E3E');
-          }
-          ctx.fillStyle = gg;
-        } else {
-          ctx.fillStyle = 'rgba(251, 246, 236, 0.14)';
-        }
-        roundRect(ctx, x, yTop, tickW, h, h / 2);
-        ctx.fill();
+        ctx.translate(lx + linkW / 2, cy);
+        ctx.scale(sp.value, sp.value);
+        ctx.translate(-(lx + linkW / 2), -cy);
+        this.label(ctx, linkLabel, lx, cy + 1, 25, 600, '#D5C8F0');
         ctx.restore();
+        lx += linkW + gap;
       }
-      this.iconStar(ctx, 672, ry + 14, 8, '#F3D58E');
-      this.spaced(ctx, t(s.lang, 'roadCaption'), 360, ry + 48, 14, 700, C.muted, 1.6);
+      const pr: Rect = { x: lx, y: subTop, w: pillW, h: subRowH };
+      this.hits.push({ id: 'albumShop', kind: 'rect', x: pr.x - 4, y: pr.y - 4, w: pr.w + 8, h: pr.h + 8, r: 0 });
+      const ps = this.spring('albumShop');
+      ctx.save();
+      ctx.translate(pr.x + pr.w / 2, cy);
+      ctx.scale(ps.value, ps.value);
+      ctx.translate(-(pr.x + pr.w / 2), -cy);
+      this.chip(ctx, pr, subRowH / 2, 'rgba(20, 12, 52, 0.66)', 'rgba(230, 197, 126, 0.4)');
+      this.iconGrid(ctx, pr.x + 28 + 13, cy, 13, C.gold1);
+      this.label(ctx, pillLabel, pr.x + 28 + 26 + 12, cy + 1, 24, 700, C.text);
+      this.iconChevron(ctx, pr.x + pr.w - 24 - 8, cy + 1, 8, C.gold1);
+      ctx.restore();
       ctx.restore();
     }
+
+    // ---- footer: the HTML promo link row (Ajak Studio ↗ · Ajak ↗) floats over this spot
+    if (!this.albumOpen) this.promoAnchor = { x: 360, y: footerCenterY };
+
+    // ---- "도감 · 상점" bottom sheet (character album · stats · coin shop)
+    if (this.albumOpen) this.drawAlbumSheet(ctx, s, H);
+  }
+
+  /** The title screen's aim-&-pop scene, authored around the turret pivot (0, 0). */
+  private drawMenuScene(ctx: CanvasRenderingContext2D, cx: number, cy: number, k: number, s: UiState): void {
+    const TARGET = { x: -31, y: -329 };
+    const BUB = 102;
+    // the barrel aims straight at the lower matching mint bubble
+    const angle = Math.atan2(TARGET.x, -TARGET.y);
+    const CANNON_K = 1.08;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(k, k);
+
+    // warm glow behind the matching trio
+    ctx.save();
+    const glow = ctx.createRadialGradient(20, -366, 6, 20, -366, 244);
+    glow.addColorStop(0, 'rgba(255, 231, 180, 0.42)');
+    glow.addColorStop(0.55, 'rgba(243, 213, 142, 0.14)');
+    glow.addColorStop(1, 'rgba(243, 213, 142, 0)');
+    ctx.translate(20, -366);
+    ctx.scale(1, 140 / 244);
+    ctx.translate(-20, 366);
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(20, -366, 244, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
+    // sparkles around the bursting trio
+    ctx.save();
+    ctx.fillStyle = '#FFEDC4';
+    this.sparkle(ctx, -188, -275, 25);
+    this.sparkle(ctx, 247, -297, 25);
+    ctx.globalAlpha *= 0.9;
+    this.sparkle(ctx, 225, -415, 17);
+    ctx.restore();
+
+    // faint dotted baseline like the play field floor
+    ctx.save();
+    ctx.strokeStyle = 'rgba(243, 213, 142, 0.22)';
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([2.6, 11]);
+    ctx.beginPath();
+    ctx.moveTo(-286, -40);
+    ctx.lineTo(286, -40);
+    ctx.stroke();
+    ctx.restore();
+
+    // glowing dotted aim line from the tilted muzzle to the matching trio
+    const tipD = (45 + 48) * CANNON_K;
+    const targetDist = Math.hypot(TARGET.x, TARGET.y);
+    const d0 = tipD + 12;
+    const d1 = targetDist - BUB / 2 - 8;
+    for (let d = d0; d <= d1; d += 22) {
+      const t01 = (d - d0) / Math.max(1, d1 - d0);
+      ctx.save();
+      ctx.globalAlpha *= 0.95 - 0.45 * t01;
+      ctx.shadowColor = 'rgba(255, 214, 130, 0.85)';
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#FFE9B8';
+      ctx.beginPath();
+      ctx.arc(Math.sin(angle) * d, -Math.cos(angle) * d, 5.6, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // ceiling cluster: dim neighbours + the 3 glowing matching mint Komi bubbles
+    const row1Y = -417;
+    this.menuBubble(ctx, 'sky', -192, row1Y, BUB, false);
+    this.menuBubble(ctx, 'pink', 129, row1Y, BUB, false);
+    this.menuBubble(ctx, 'violet', 236, row1Y, BUB, false);
+    this.menuBubble(ctx, 'mint', -85, row1Y, BUB, true);
+    this.menuBubble(ctx, 'mint', 22, row1Y, BUB, true);
+    this.menuBubble(ctx, 'mint', TARGET.x, TARGET.y, BUB, true);
+
+    // the EXACT gameplay launch dock + tilted barrel (shared src/cannon.ts)
+    drawLaunchDock(ctx, { x: 0, y: 0, angle, scale: CANNON_K });
+    // loaded mint bubble on the muzzle, lifted by a warm glow
+    ctx.save();
+    ctx.shadowColor = 'rgba(255, 220, 140, 0.5)';
+    ctx.shadowBlur = 26;
+    ctx.shadowOffsetY = 6;
+    this.bubbleImg(ctx, 'mint', 0, 0, 92, 1);
+    ctx.restore();
+
+    // "3개 팡!" gold pill badge
+    ctx.save();
+    ctx.translate(160, -238);
+    ctx.rotate(-0.087);
+    const txt = t(s.lang, 'pang');
+    const tw = this.measure(ctx, txt, 27, 900);
+    const pw = tw + 2 * 22;
+    const ph = 55;
+    ctx.save();
+    ctx.shadowColor = 'rgba(4, 2, 16, 0.55)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 8;
+    roundRect(ctx, -pw / 2, -ph / 2, pw, ph, ph / 2);
+    const bg = ctx.createLinearGradient(0, -ph / 2, 0, ph / 2);
+    bg.addColorStop(0, '#FFF3D2');
+    bg.addColorStop(0.5, '#F3D187');
+    bg.addColorStop(1, '#D8A952');
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.shadowColor = 'rgba(255, 206, 120, 0.55)';
+    ctx.shadowBlur = 16;
+    roundRect(ctx, -pw / 2, -ph / 2, pw, ph, ph / 2);
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(255, 250, 230, 0.7)';
+    ctx.stroke();
+    ctx.restore();
+    this.label(ctx, txt, 1, 1, 27, 900, '#241505', 'center');
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  private menuBubble(ctx: CanvasRenderingContext2D, id: ColorId, x: number, y: number, size: number, lit: boolean): void {
+    const r = size / 2;
+    ctx.save();
+    if (lit) {
+      ctx.save();
+      ctx.shadowColor = 'rgba(255, 220, 140, 0.7)';
+      ctx.shadowBlur = 30;
+      ctx.shadowOffsetY = 6;
+      this.bubbleImg(ctx, id, x, y, size, 1);
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(x, y, r - 1.5, 0, TAU);
+      ctx.lineWidth = 2.8;
+      ctx.strokeStyle = 'rgba(255, 240, 200, 0.85)';
+      ctx.shadowColor = 'rgba(255, 214, 130, 0.6)';
+      ctx.shadowBlur = 20;
+      ctx.stroke();
+    } else {
+      ctx.globalAlpha *= 0.48;
+      const c = ctx as CanvasRenderingContext2D & { filter?: string };
+      if (typeof c.filter === 'string') c.filter = 'saturate(0.68) brightness(0.82)';
+      this.bubbleImg(ctx, id, x, y, size, 1);
+    }
+    ctx.restore();
+  }
+
+  /** "도감 · 상점" bottom sheet: stats · 10-slot character album · Bomb/Rainbow shop. */
+  private drawAlbumSheet(ctx: CanvasRenderingContext2D, s: UiState, H: number): void {
+    const e = easeOutCubic(clamp01(this.sheetT));
+    const sheetH = 514;
+    const w = 680;
+    const x = 20;
+    const baseY = H - 16 - sheetH;
+    const y = baseY + (1 - e) * 70;
+    const padX = 34;
+
+    // The base menu is fully covered: drop its hits so the sheet is the only
+    // interactive layer (scrim closes · panel body holds · sheet buttons act).
+    this.hits.length = 0;
+    ctx.save();
+    ctx.fillStyle = `rgba(6, 3, 16, ${0.66 * e})`;
+    ctx.fillRect(0, 0, 720, H);
+    ctx.restore();
+    this.hits.push({ id: 'sheetScrim', kind: 'rect', x: 0, y: 0, w: 720, h: H, r: 0 });
+
+    ctx.save();
+    ctx.globalAlpha *= e;
+    this.panel(ctx, x, y, w, sheetH);
+    this.hits.push({ id: 'sheetBody', kind: 'rect', x, y, w, h: sheetH, r: 0 });
+
+    // grabber
+    roundRect(ctx, 360 - 36, y + 13, 72, 6, 3);
+    ctx.fillStyle = 'rgba(243, 213, 142, 0.35)';
+    ctx.fill();
+
+    // ---- header: title · coin chip · close
+    const headY = y + 58;
+    this.goldLabel(ctx, t(s.lang, 'albumShop'), x + padX, headY + 1, 34, 800, 'left');
+    const ccx = x + w - padX - 26;
+    const ccy = headY;
+    this.hits.push({ id: 'sheetClose', kind: 'circle', x: ccx, y: ccy, w: 0, h: 0, r: 42 });
+    const cs = this.spring('sheetClose');
+    ctx.save();
+    ctx.translate(ccx, ccy);
+    ctx.scale(cs.value, cs.value);
+    ctx.beginPath();
+    ctx.arc(0, 0, 26, 0, TAU);
+    ctx.fillStyle = 'rgba(18, 11, 46, 0.72)';
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = 'rgba(243, 213, 142, 0.5)';
+    ctx.stroke();
+    this.iconClose(ctx, 0, 0, 9, C.gold1);
+    ctx.restore();
+
+    const coinTxt = this.num(s.coins);
+    const coinTxtW = Math.min(150, this.measure(ctx, coinTxt, 26, 800));
+    const chipW = 28 + 20 + 14 + coinTxtW + 20;
+    const chipR: Rect = { x: ccx - 26 - 16 - chipW, y: headY - 26, w: chipW, h: 52 };
+    this.chip(ctx, chipR, 26, 'rgba(46, 32, 18, 0.72)', 'rgba(230, 197, 126, 0.46)');
+    this.iconCoin(ctx, chipR.x + 28, headY, 14);
+    this.goldLabel(ctx, this.fit(ctx, coinTxt, 150, 26, 800), chipR.x + 48, headY + 1, 26, 800, 'left');
+
+    ctx.fillStyle = 'rgba(230, 197, 126, 0.18)';
+    ctx.fillRect(x + padX, y + 98, w - padX * 2, 1.2);
+
+    // ---- character collection: all 10 slots
+    this.spaced(ctx, t(s.lang, 'collectionLabel'), 360, y + 126, 16, 800, C.muted, 1.8);
+    this.drawMedallions(ctx, y + 182, 59, s);
 
     // ---- best / stars / stamps
     {
-      const e = enter(4);
-      const sy = pos.stats;
-      ctx.save();
-      ctx.globalAlpha = e.a;
-      ctx.translate(0, e.dy);
-      // hairline column dividers
+      const sy = y + 232;
       ctx.fillStyle = 'rgba(230, 197, 126, 0.16)';
-      for (const x of [270, 450]) {
+      for (const px of [270, 450]) {
         ctx.beginPath();
-        ctx.ellipse(x, sy + 22, 0.8, 17, 0, 0, TAU);
+        ctx.ellipse(px, sy + 18, 0.8, 18, 0, 0, TAU);
         ctx.fill();
       }
       const groups: Array<[string, string]> = [
@@ -1770,190 +1994,219 @@ export class CanvasUi {
       ];
       const centers = [180, 360, 540];
       groups.forEach(([lab, val], i) => {
-        this.spaced(ctx, lab, centers[i], sy + 9, 14, 800, C.muted, 1.4);
-        this.goldLabel(ctx, val, centers[i], sy + 33, 24, 800, 'center');
+        this.spaced(ctx, lab, centers[i], sy + 6, 15, 800, C.muted, 1.4);
+        this.goldLabel(ctx, val, centers[i], sy + 32, 27, 800, 'center');
       });
-      ctx.restore();
     }
+    ctx.fillStyle = 'rgba(230, 197, 126, 0.18)';
+    ctx.fillRect(x + padX, y + 284, w - padX * 2, 1.2);
 
-    // ---- character collection: double-ring gold medallions for unlocked,
-    //      dark-velvet numbered medallions for locked slots
-    {
-      const e = enter(5);
-      const cy0 = pos.collect;
+    // ---- shop: the two special bubbles, bought with coins
+    const shopY = y + 300;
+    const innerW = w - padX * 2;
+    const bw = (innerW - 14) / 2;
+    const bh = 78;
+    for (const [i, kind] of (['bomb', 'rainbow'] as const).entries()) {
+      const bx = x + padX + i * (bw + 14);
+      const r: Rect = { x: bx, y: shopY, w: bw, h: bh };
+      const id = kind === 'bomb' ? 'buyBomb' : 'buyRainbow';
+      const price = kind === 'bomb' ? BOMB_PRICE : RAINBOW_PRICE;
+      const count = kind === 'bomb' ? s.bomb : s.rainbow;
+      const can = s.coins >= price;
+      this.hits.push({ id, kind: 'rect', x: r.x, y: r.y, w: r.w, h: r.h, r: 0 });
+      const sp = this.spring(id);
+      const bx2 = bx + bw / 2;
+      const by2 = shopY + bh / 2;
       ctx.save();
-      ctx.globalAlpha = e.a;
-      ctx.translate(0, e.dy);
-      this.spaced(ctx, t(s.lang, 'collectionLabel'), 360, cy0 + 8, 14, 800, C.muted, 1.6);
-      const n = UNLOCKS.length;
-      const step = 60;
-      const x0 = 360 - ((n - 1) * step) / 2;
-      const cyc = cy0 + 46;
-      for (let i = 0; i < n; i++) {
-        const u = UNLOCKS[i];
-        const on = s.unlocked.includes(u.char);
-        const cx = x0 + i * step;
-        // soft warm halo behind an unlocked medallion
-        if (on) {
-          ctx.save();
-          ctx.shadowColor = 'rgba(243, 213, 142, 0.55)';
-          ctx.shadowBlur = 12;
-          ctx.fillStyle = '#1C1238';
-          ctx.beginPath();
-          ctx.arc(cx, cyc, 24.5, 0, TAU);
-          ctx.fill();
-          ctx.restore();
-        }
-        // medallion body: velvet for both, warmer for unlocked
-        const body = ctx.createLinearGradient(0, cyc - 24, 0, cyc + 24);
-        if (on) {
-          body.addColorStop(0, '#40306F');
-          body.addColorStop(0.55, '#251848');
-          body.addColorStop(1, '#120C2A');
-        } else {
-          body.addColorStop(0, '#1E1538');
-          body.addColorStop(1, '#0C071E');
-        }
-        ctx.fillStyle = body;
-        ctx.beginPath();
-        ctx.arc(cx, cyc, 24, 0, TAU);
-        ctx.fill();
-        // portrait (unlocked) or dim silhouette + stage number (locked)
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(cx, cyc, 21.4, 0, TAU);
-        ctx.clip();
-        if (on) this.char(ctx, u.char, cx, cyc, 48);
-        else this.char(ctx, u.char, cx, cyc, 44, 0.16);
-        ctx.restore();
-        if (!on) {
-          this.label(ctx, String(u.stage), cx, cyc + 1, 16, 800, 'rgba(251, 246, 236, 0.56)', 'center');
-        }
-        // rings
-        ctx.save();
-        if (on) {
-          const ring = ctx.createLinearGradient(0, cyc - 24, 0, cyc + 24);
-          ring.addColorStop(0, '#FBF0D2');
-          ring.addColorStop(0.5, '#E6C57E');
-          ring.addColorStop(1, '#B4883F');
-          ctx.strokeStyle = ring;
-          ctx.lineWidth = 2.4;
-          ctx.beginPath();
-          ctx.arc(cx, cyc, 23.2, 0, TAU);
-          ctx.stroke();
-          // the second, hairline ring of the double-ring medallion
-          ctx.strokeStyle = 'rgba(251, 240, 210, 0.42)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.arc(cx, cyc, 20.2, 0, TAU);
-          ctx.stroke();
-        } else {
-          ctx.strokeStyle = 'rgba(230, 197, 126, 0.22)';
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.arc(cx, cyc, 23.4, 0, TAU);
-          ctx.stroke();
-          ctx.strokeStyle = 'rgba(251, 240, 210, 0.06)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.arc(cx, cyc, 20, 0, TAU);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-      ctx.restore();
-    }
-
-    // ---- wallet: coins + the two shop buttons (classic Bomb & Rainbow orbs)
-    {
-      const e = enter(6);
-      const wy = pos.wallet;
-      ctx.save();
-      ctx.globalAlpha = e.a;
-      ctx.translate(0, e.dy);
-      const coinR: Rect = { x: 132, y: wy + 4, w: 116, h: 48 };
-      this.chip(ctx, coinR, 24, 'rgba(46, 32, 18, 0.72)', 'rgba(230, 197, 126, 0.46)');
-      this.iconCoin(ctx, coinR.x + 24, wy + 28, 13);
-      this.goldLabel(ctx, this.num(s.coins), coinR.x + 44, wy + 29, 23, 800, 'left');
-
-      const bw = 172;
-      const bh = 48;
-      for (const [i, kind] of ['bomb', 'rainbow'].entries()) {
-        const bx = 256 + i * (bw + 10);
-        const id = kind === 'bomb' ? 'buyBomb' : 'buyRainbow';
-        const price = kind === 'bomb' ? BOMB_PRICE : RAINBOW_PRICE;
-        const count = kind === 'bomb' ? s.bomb : s.rainbow;
-        const can = s.coins >= price;
-        const r: Rect = { x: bx, y: wy + 4, w: bw, h: bh };
-        this.hits.push({ id, kind: 'rect', x: r.x, y: r.y, w: r.w, h: r.h, r: 0 });
-        const sp = this.spring(id);
-        ctx.save();
-        ctx.translate(bx + bw / 2, wy + 28);
-        ctx.scale(sp.value, sp.value);
-        ctx.translate(-(bx + bw / 2), -(wy + 28));
-        ctx.globalAlpha *= can ? 1 : 0.5;
-        this.chip(ctx, r, 24, 'rgba(22, 14, 42, 0.7)', 'rgba(230, 197, 126, 0.32)');
-        if (kind === 'bomb') drawBombOrb(ctx, bx + 26, wy + 31, 13, this.time);
-        else drawRainbowOrb(ctx, bx + 26, wy + 28, 13, this.time);
-        this.goldLabel(ctx, String(count), bx + 50, wy + 29, 21, 800, 'left');
-        this.iconCoin(ctx, bx + 104, wy + 28, 9);
-        this.label(ctx, String(price), bx + 118, wy + 29, 17, 800, '#F3D58E');
-        ctx.restore();
-      }
+      ctx.translate(bx2, by2);
+      ctx.scale(sp.value, sp.value);
+      ctx.translate(-bx2, -by2);
+      ctx.globalAlpha *= can ? 1 : 0.5;
+      this.chip(ctx, r, 26, 'rgba(22, 14, 42, 0.7)', 'rgba(230, 197, 126, 0.36)');
+      if (kind === 'bomb') drawBombOrb(ctx, bx + 42, by2 + 3, 18, this.time);
+      else drawRainbowOrb(ctx, bx + 42, by2, 18, this.time);
+      this.goldLabel(ctx, String(count), bx + 74, by2 + 1, 28, 800, 'left');
+      this.iconCoin(ctx, bx + bw - 84, by2, 11);
+      this.label(ctx, String(price), bx + bw - 66, by2 + 1, 23, 800, '#F3D58E');
       ctx.restore();
     }
 
     // ---- shop hint
-    {
-      const e = enter(7);
-      ctx.save();
-      ctx.globalAlpha = e.a;
-      ctx.translate(0, e.dy);
-      this.label(ctx, t(s.lang, 'shopHint'), 360, pos.hint + 12, 16, 500, C.muted, 'center');
-      ctx.restore();
-    }
+    this.label(ctx, t(s.lang, 'shopHint'), 360, shopY + bh + 26, 18, 500, C.muted, 'center');
 
-    // ---- PLAY: the satin champagne-gold hero button
-    {
-      const e = enter(8, true);
-      ctx.save();
-      ctx.globalAlpha = e.a;
-      ctx.translate(360, pos.play + playH / 2);
-      ctx.scale(e.sc, e.sc);
-      ctx.translate(-360, -(pos.play + playH / 2));
-      const pr: Rect = { x: 100, y: pos.play, w: 520, h: playH };
-      this.button(ctx, 'play', pr, {
-        style: 'primary',
-        label: t(s.lang, 'play'),
-        size: 32,
-        radius: 28,
-        icon: (c, x, y, rr) => tri(c, x + 2, y, rr * 1.05, Math.PI / 2),
-      });
-      ctx.restore();
-    }
+    // ---- close
+    this.button(ctx, 'sheetClose', { x: x + padX, y: shopY + bh + 48, w: innerW, h: 72 }, {
+      style: 'ghost',
+      label: t(s.lang, 'close'),
+      size: 24,
+      radius: 24,
+    });
+    ctx.restore();
 
-    // ---- CONTINUE: velvet plum-glass secondary button
-    if (hasCont) {
-      const e = enter(9);
-      ctx.save();
-      ctx.globalAlpha = e.a;
-      ctx.translate(0, e.dy);
-      const cr: Rect = { x: 100, y: pos.continue, w: 520, h: contH };
-      this.button(ctx, 'continue', cr, {
-        style: 'ghost',
-        label: `${t(s.lang, 'continueAt')} · ${t(s.lang, 'stage')} ${s.continueStage} / ${s.totalStages}`,
-        size: 24,
-        radius: 24,
-      });
-      ctx.restore();
-    }
-
-    // ---- about → HTML promo link row (Ajak Studio ↗ · Ajak ↗) ----
-    // Nothing is painted here: app.ts floats the two real <a> links over this band,
-    // centred on promoAnchor (360, pos.about + aboutH / 2), so no static footer text
-    // peeks behind the pills.
-    this.promoAnchor = { x: 360, y: pos.about + aboutH / 2 };
+    // buy feedback ("코인이 부족해요") floats just above the sheet
+    if (s.toast) this.drawToast(ctx, s, H, y - 44);
   }
+
+  /** Character collection medallions (double-ring gold for unlocked, dim numbered for locked). */
+  private drawMedallions(ctx: CanvasRenderingContext2D, cyc: number, step: number, s: UiState): void {
+    const n = UNLOCKS.length;
+    const x0 = 360 - ((n - 1) * step) / 2;
+    for (let i = 0; i < n; i++) {
+      const u = UNLOCKS[i];
+      const on = s.unlocked.includes(u.char);
+      const cx = x0 + i * step;
+      if (on) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(243, 213, 142, 0.55)';
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = '#1C1238';
+        ctx.beginPath();
+        ctx.arc(cx, cyc, 24.5, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+      const body = ctx.createLinearGradient(0, cyc - 24, 0, cyc + 24);
+      if (on) {
+        body.addColorStop(0, '#40306F');
+        body.addColorStop(0.55, '#251848');
+        body.addColorStop(1, '#120C2A');
+      } else {
+        body.addColorStop(0, '#1E1538');
+        body.addColorStop(1, '#0C071E');
+      }
+      ctx.fillStyle = body;
+      ctx.beginPath();
+      ctx.arc(cx, cyc, 24, 0, TAU);
+      ctx.fill();
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cyc, 21.4, 0, TAU);
+      ctx.clip();
+      if (on) this.char(ctx, u.char, cx, cyc, 48);
+      else this.char(ctx, u.char, cx, cyc, 44, 0.16);
+      ctx.restore();
+      if (!on) this.label(ctx, String(u.stage), cx, cyc + 1, 16, 800, 'rgba(251, 246, 236, 0.56)', 'center');
+      ctx.save();
+      if (on) {
+        const ring = ctx.createLinearGradient(0, cyc - 24, 0, cyc + 24);
+        ring.addColorStop(0, '#FBF0D2');
+        ring.addColorStop(0.5, '#E6C57E');
+        ring.addColorStop(1, '#B4883F');
+        ctx.strokeStyle = ring;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(cx, cyc, 23.2, 0, TAU);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(251, 240, 210, 0.42)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(cx, cyc, 20.2, 0, TAU);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = 'rgba(230, 197, 126, 0.22)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(cx, cyc, 23.4, 0, TAU);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(251, 240, 210, 0.06)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(cx, cyc, 20, 0, TAU);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  /** Four-point curved sparkle. */
+  private sparkle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.quadraticCurveTo(x, y, x, y + r);
+    ctx.quadraticCurveTo(x, y, x - r, y);
+    ctx.quadraticCurveTo(x, y, x, y - r);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  private iconChevron(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(2, r * 0.34);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x - r, y - r * 0.42);
+    ctx.lineTo(x, y + r * 0.5);
+    ctx.lineTo(x + r, y - r * 0.42);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private iconClose(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(2, r * 0.3);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x - r, y - r);
+    ctx.lineTo(x + r, y + r);
+    ctx.moveTo(x + r, y - r);
+    ctx.lineTo(x - r, y + r);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private iconGrid(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(2, r * 0.2);
+    const cell = r * 0.72;
+    const gap = r * 0.28;
+    for (const dx of [-1, 1]) {
+      for (const dy of [-1, 1]) {
+        const ox = x + dx * (gap + cell / 2) - cell / 2;
+        const oy = y + dy * (gap + cell / 2) - cell / 2;
+        roundRect(ctx, ox, oy, cell, cell, cell * 0.28);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  /** Letter-spaced centred text painted with a horizontal gradient (eyebrow). */
+  private gradientSpaced(
+    ctx: CanvasRenderingContext2D,
+    str: string,
+    cx: number,
+    y: number,
+    size: number,
+    weight: number,
+    spacing: number,
+    colors: [string, string, string],
+  ): void {
+    ctx.save();
+    ctx.font = `${weight} ${size}px ${FONT}`;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    let total = 0;
+    for (const ch of str) total += ctx.measureText(ch).width + spacing;
+    total -= spacing;
+    const x0 = cx - total / 2;
+    const g = ctx.createLinearGradient(x0, 0, x0 + total, 0);
+    g.addColorStop(0, colors[0]);
+    g.addColorStop(0.55, colors[1]);
+    g.addColorStop(1, colors[2]);
+    ctx.fillStyle = g;
+    let x = x0;
+    for (const ch of str) {
+      ctx.fillText(ch, x, y);
+      x += ctx.measureText(ch).width + spacing;
+    }
+    ctx.restore();
+  }
+
 
   /* ----------------------------------------------------------------- pause */
 
