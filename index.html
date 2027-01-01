@@ -86,6 +86,13 @@
       ></canvas>
     </div>
 
+    <!-- Title-screen promo links: two real <a href> pills (Ajak Studio ↗ · Ajak ↗) laid over
+         the canvas footer spot. Shown only on the menu; app.ts hides it on every other screen. -->
+    <nav class="promo-row" id="promo-row" aria-label="Ajak 링크" hidden>
+      <a class="promo-link" href="https://ajakstudio.com/" target="_blank" rel="noopener noreferrer">Ajak Studio <span class="promo-arrow" aria-hidden="true">↗</span></a>
+      <a class="promo-link" href="https://komi.ajakstudio.com/" target="_blank" rel="noopener noreferrer">Ajak <span class="promo-arrow" aria-hidden="true">↗</span></a>
+    </nav>
+
     <script type="module" src="./src/main.ts"></script>
     <script src="./pwa.js?v=1"></script>
     <noscript><p style="text-align:center;padding:24px;color:#fff">이 게임은 자바스크립트가 필요해요. 브라우저 설정에서 자바스크립트를 켜주세요.</p></noscript>

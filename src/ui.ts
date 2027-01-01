@@ -222,9 +222,17 @@ export class CanvasUi {
   private toastKey = '';
   private toastT = 0;
   private swapPulseT = 99;
+  /** CSS pixels per world unit (the renderer sets this on resize) — the HTML promo row is sized in CSS px. */
+  private cssScale = 0.5;
+  /** Centre of the title footer's HTML promo link row in canvas-world units; null off the menu. */
+  promoAnchor: { x: number; y: number } | null = null;
 
   attach(bank: SpriteBank): void {
     this.sprites = bank;
+  }
+
+  setCssScale(cssPxPerWorld: number): void {
+    this.cssScale = cssPxPerWorld > 0 ? cssPxPerWorld : 0.5;
   }
 
   setSafeTop(worldUnits: number): void {
@@ -350,6 +358,7 @@ export class CanvasUi {
     }
 
     this.hits = [];
+    this.promoAnchor = null;
     ctx.save();
     ctx.textBaseline = 'middle';
 
@@ -1546,7 +1555,11 @@ export class CanvasUi {
     const hintH = 24;
     const playH = 86;
     const contH = 72;
-    const aboutH = 24;
+    // The footer is now the HTML promo link row (Ajak Studio ↗ · Ajak ↗) laid over the canvas.
+    // Reserve a band tall enough for its 44px touch target plus breathing room, expressed in
+    // world units so the canvas buttons above never touch the pills' hit area.
+    const PROMO_BAND_CSS = 56;
+    const aboutH = Math.max(24, Math.ceil(PROMO_BAND_CSS / this.cssScale));
     const hasCont = s.canContinue;
     const gapCount = hasCont ? 11 : 10;
     const fixed = logoH + howtoH + roadH + statsH + collectH + walletH + hintH + playH + (hasCont ? contH : 0) + aboutH;
@@ -1935,14 +1948,11 @@ export class CanvasUi {
       ctx.restore();
     }
 
-    // ---- about
-    {
-      const e = enter(hasCont ? 10 : 9);
-      ctx.save();
-      ctx.globalAlpha = e.a;
-      this.label(ctx, t(s.lang, 'about'), 360, pos.about + 12, 15, 500, 'rgba(251, 246, 236, 0.5)', 'center');
-      ctx.restore();
-    }
+    // ---- about → HTML promo link row (Ajak Studio ↗ · Ajak ↗) ----
+    // Nothing is painted here: app.ts floats the two real <a> links over this band,
+    // centred on promoAnchor (360, pos.about + aboutH / 2), so no static footer text
+    // peeks behind the pills.
+    this.promoAnchor = { x: 360, y: pos.about + aboutH / 2 };
   }
 
   /* ----------------------------------------------------------------- pause */

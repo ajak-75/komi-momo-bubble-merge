@@ -695,6 +695,32 @@ export async function bootstrap(): Promise<void> {
     };
   }
 
+  /* ------------------------------------------------------------ promo links */
+
+  // The title's two real <a href> pills (Ajak Studio ↗ · Ajak ↗) sit over the canvas footer
+  // band. CanvasUi reports that band's centre (ui.promoAnchor, world units) on every menu
+  // draw; on any other screen — play, pause, clear, game over — the row is hidden at once.
+  const promoNav = document.getElementById('promo-row');
+  let promoShown = false;
+  function syncPromo(): void {
+    if (!promoNav) return;
+    const anchor = screen === 'menu' ? ui.promoAnchor : null;
+    if (!anchor) {
+      if (promoShown) {
+        promoNav.hidden = true;
+        promoShown = false;
+      }
+      return;
+    }
+    const p = renderer.toClient(anchor.x, anchor.y);
+    promoNav.style.left = `${p.x.toFixed(2)}px`;
+    promoNav.style.top = `${p.y.toFixed(2)}px`;
+    if (!promoShown) {
+      promoNav.hidden = false;
+      promoShown = true;
+    }
+  }
+
   let last = performance.now();
   const frame = (now: number): void => {
     const dt = (now - last) / 1000;
@@ -711,6 +737,7 @@ export async function bootstrap(): Promise<void> {
       showClear(info);
     }
     renderer.render(game, dt, lang, buildUiState());
+    syncPromo();
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

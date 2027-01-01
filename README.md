@@ -14,6 +14,15 @@
 > 플레이 피드백 반영: **폭탄·무지개 버블/버튼/상점 아이콘은 캐릭터가 아닌 클래식 드로잉**(어두운 철구 폭탄 + 골드 파이프 스파크 / 유리 광택 프리즘 레인보우 오브, `src/specialArt.ts`)으로 되돌렸고, 골프 모모·왕실 커플은 `캐릭터 도감` 해금 사다리에만 남습니다.
 > OG 커버(1200×630)도 같은 팔레트의 실제 게임 스프라이트 메달리온 커버 `assets/og-cover-luxe.jpg`로 교체(`scripts/build_og_luxe.py`).
 
+## v4 — 타이틀 하단 홍보 링크 (Ajak Studio ↗ · Ajak ↗)
+
+`KOMI & MOMO MATCH` 와 같은 두 링크를 메뉴 푸터에 얹었습니다.
+
+- 캔버스가 그리던 정적 문구(`버블 슈터 · Ajak Studio`)를 없애고, 그 자리에 **실제 `<a href>` 두 개**를 둡니다: `Ajak Studio ↗` → `https://ajakstudio.com/`, `Ajak ↗` → `https://komi.ajakstudio.com/` (`target="_blank" rel="noopener noreferrer"`, `<nav class="promo-row" aria-label="Ajak 링크">`).
+- 메뉴(`menu`) 화면에서만 보이고, 플레이·일시정지·클리어·게임오버에서는 `app.ts` `syncPromo()` 가 즉시 `hidden` 으로 숨깁니다.
+- `src/ui.ts`: 메뉴 레이아웃의 옛 `about` 띠를 HTML 링크 행 높이(44px 터치 + 여백 = 56 CSS px, `setCssScale` 로 월드 단위 환산)로 예약하고 `ui.promoAnchor` 로 중심을 알려 줍니다. `app.ts` 가 `renderer.toClient()` 로 화면 좌표를 잡습니다.
+- `src/styles.css`: 미드나잇 퍼플/샴페인 골드 필(32px, `::after` 로 44px 터치, 320px 폰은 30px + `::after` 확장). `public/sw.js` `bubble-shooter-v3`.
+
 ## v3 — 한 판이 길어지고, 깬 이유와 보상이 보입니다
 
 라이브를 해 본 대표님의 지적 네 가지를 그대로 고쳤습니다.

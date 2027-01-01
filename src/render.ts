@@ -168,6 +168,7 @@ export class Renderer {
     this.safeTop = this.readSafeTop();
     this.hud = HUD_H + this.safeTop;
     this.ui.setSafeTop(this.safeTop);
+    this.ui.setCssScale(this.scale / this.dpr);
     this.ui.setLandscape(cssW > cssH * 1.25 && cssH < 520);
     return this.worldH - this.hud;
   }
