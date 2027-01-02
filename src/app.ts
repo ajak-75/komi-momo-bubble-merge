@@ -581,7 +581,9 @@ export async function bootstrap(): Promise<void> {
     if (!aiming) return;
     aiming = false;
     renderer.setAiming(false);
-    aimAt(e.clientX, e.clientY);
+    // Fire along the angle already set by pointerdown / pointermove. Re-aiming at the
+    // lift point re-read a finger's last wobble (1–2 mm = several degrees) and bent
+    // the shot away from the line the player had been aiming.
     if (game.phase === 'ready') game.fire();
   };
   canvas.addEventListener('pointerup', endPointer);
@@ -698,6 +700,7 @@ export async function bootstrap(): Promise<void> {
       toClient: (x: number, y: number) => renderer.toClient(x, y),
       hudH: HUD_H,
       state: () => buildUiState(),
+      flight: () => renderer.flyingView,
     };
   }
 

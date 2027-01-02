@@ -7,6 +7,7 @@
  */
 
 import { BUBBLE_RADIUS, BUBBLE_DIAMETER, BOARD_WIDTH, cellX, cellY } from './core/hex';
+import { pointAtDistance } from './core/aim';
 import { CHARS, COLORS, MIN_VIEW_HEIGHT, type CharId } from './core/config';
 import { fitView } from './core/view';
 import type { BubbleShooter } from './core/game';
@@ -99,6 +100,22 @@ export class Renderer {
   private swapAnim: {
     t: number;
     from: { current: ColorId; next: ColorId; currentSpecial: SpecialKind | null; nextSpecial: SpecialKind | null };
+  } | null = null;
+  /**
+   * What the last drawFlying() painted, in world units: the flying bubble's drawn centre,
+   * the unit vector it is stretched along, its motion stretch, and how far (0..1) it has
+   * glided from the traced path into `cell` (the centre of the landing cell, when known).
+   * Read-only readout for the flight checks; null whenever no shot is in the air.
+   */
+  flyingView: {
+    x: number;
+    y: number;
+    dx: number;
+    dy: number;
+    stretch: number;
+    settle: number;
+    remaining: number;
+    cell: Point | null;
   } | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -530,6 +547,7 @@ export class Renderer {
     const step = Math.min(0.05, dt);
     this.time += step;
     this.langCache = lang;
+    this.flyingView = null;
 
     // springs: recoil returns to zero, muzzle flash fades, swap arc runs
     this.recoilVel += (-this.recoil * 300 - this.recoilVel * 18) * step;
@@ -1063,6 +1081,11 @@ export class Renderer {
 
     // The launch dock + bare barrel is the exact gameplay hardware, shared with the
     // title screen through src/cannon.ts. The kick (recoil) rides along the barrel axis.
+    // (One balanced save/restore wraps the whole cannon: the restore at the end of this
+    // method used to pop the playfield's own save, which left everything drawn after the
+    // cannon — the flying bubble, its trail, particles and popups — 136 world units too
+    // high, right on top of the board's bottom rows.)
+    ctx.save();
     const kick = Math.min(1, this.recoil * 0.55) * 26;
     drawLaunchDock(ctx, { x: px, y: py, angle, recoil: kick });
 
@@ -1353,60 +1376,115 @@ export class Renderer {
   }
 
   private drawFlying(game: BubbleShooter): void {
-    const pos = game.position();
-    if (!pos || !game.flying) return;
-    const color = game.flying.color;
-    const special = game.flying.special;
+    const shot = game.flying;
+    if (!shot) {
+      this.flyingView = null;
+      return;
+    }
+    const { color, special, trace, travel } = shot;
     const ctx = this.ctx;
     const tint = special === 'bomb' ? '#ffb45c' : special === 'rainbow' ? '#c8a8ff' : COLORS[color].glow;
 
+    // 0) landing settle. The traced path stops where the shot meets the board (the
+    //    collision surface), but the bubble belongs in the middle of the cell it
+    //    lands in — up to a diameter away and at a different angle. So over the last
+    //    straight stretch after the final wall bounce the drawn bubble eases from the
+    //    traced point into that cell's centre and arrives there before the shot
+    //    lands; the board bubble then simply takes its place. The glide never starts
+    //    before the last straight segment (a bank shot still reaches its wall), never
+    //    covers a bomb (it bursts where it touches) and is skipped when there is no
+    //    cell to settle into.
+    const pts = trace.points;
+    const lastSeg =
+      pts.length >= 2
+        ? Math.hypot(pts[pts.length - 1].x - pts[pts.length - 2].x, pts[pts.length - 1].y - pts[pts.length - 2].y)
+        : 0;
+    const settleWindow = Math.min(lastSeg, SETTLE_WINDOW);
+    const span = Math.min(SETTLE_SPAN, settleWindow * 0.8);
+    const remaining = Math.max(0, trace.length - travel);
+    let target: Point | null = null;
+    if (
+      special !== 'bomb' &&
+      span > 1 &&
+      remaining < settleWindow &&
+      shot.bouncesPlayed >= trace.bounceLengths.length
+    ) {
+      const cell = game.landingCell(trace);
+      if (cell) target = { x: cellX(cell.row, cell.col), y: cellY(cell.row, game.topRow, game.ceilingY) };
+    }
+    const settleAt = (d: number): number => {
+      if (!target) return 0;
+      const t = clamp01((settleWindow - (trace.length - d)) / span);
+      return t * t * t * (t * (t * 6 - 15) + 10); // smootherstep: leaves the path, arrives at rest
+    };
+    const placeAt = (d: number): Point => {
+      const p = pointAtDistance(pts, Math.max(0, d));
+      const e = settleAt(d);
+      return e > 0 && target ? { x: p.x + (target.x - p.x) * e, y: p.y + (target.y - p.y) * e } : p;
+    };
+    const pos = placeAt(travel);
+    const settle = settleAt(travel);
+    // the trail dies away as the bubble settles so it never paints over the neighbours
+    const fade = 1 - settle;
+    const stretch = 1.1 - 0.1 * settle;
+    this.flyingView = { x: pos.x, y: pos.y, dx: 0, dy: -1, stretch, settle, remaining, cell: target };
+
     // 1) luminous ribbon: a tapered, additive glow laid along the last ~150
     //    world units of the path — the fast bubble smears light behind it.
-    const SEG = 10;
-    const BACK = 160;
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.lineCap = 'round';
-    let prev: Point | null = null;
-    for (let i = 0; i <= SEG; i++) {
-      const d = (i / SEG) * BACK;
-      const p = pointAlong(game, d);
-      if (!p) break;
-      if (prev) {
-        const k = 1 - i / SEG; // 1 at the bubble → 0 at the tail
-        ctx.globalAlpha = 0.34 * k;
-        ctx.strokeStyle = tint;
-        ctx.lineWidth = 28 + 46 * k;
-        ctx.beginPath();
-        ctx.moveTo(prev.x, prev.y);
-        ctx.lineTo(p.x, p.y);
-        ctx.stroke();
-        ctx.globalAlpha = 0.5 * k;
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 6 + 16 * k;
-        ctx.beginPath();
-        ctx.moveTo(prev.x, prev.y);
-        ctx.lineTo(p.x, p.y);
-        ctx.stroke();
+    if (fade > 0.01) {
+      const SEG = 10;
+      const BACK = 160;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      let prev: Point | null = null;
+      for (let i = 0; i <= SEG; i++) {
+        const d = (i / SEG) * BACK;
+        const p = placeAt(travel - d);
+        if (prev) {
+          const k = 1 - i / SEG; // 1 at the bubble → 0 at the tail
+          ctx.globalAlpha = 0.34 * k * fade;
+          ctx.strokeStyle = tint;
+          ctx.lineWidth = 28 + 46 * k;
+          ctx.beginPath();
+          ctx.moveTo(prev.x, prev.y);
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
+          ctx.globalAlpha = 0.5 * k * fade;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 6 + 16 * k;
+          ctx.beginPath();
+          ctx.moveTo(prev.x, prev.y);
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
+        }
+        prev = p;
       }
-      prev = p;
-    }
-    ctx.restore();
+      ctx.restore();
 
-    // 2) soft ghost bubbles fading out behind the shot
-    for (let i = 5; i >= 1; i--) {
-      const back = pointAlong(game, i * 26);
-      if (!back) continue;
-      const a = 0.26 * (1 - i / 6);
-      if (special) this.drawSpecial(special, back.x, back.y, BUBBLE_DIAMETER * (1 - i * 0.05), a);
-      else this.drawSprite(color, back.x, back.y, BUBBLE_DIAMETER * (1 - i * 0.045), a);
+      // 2) soft ghost bubbles fading out behind the shot
+      for (let i = 5; i >= 1; i--) {
+        const back = placeAt(travel - i * 26);
+        const a = 0.26 * (1 - i / 6) * fade;
+        if (special) this.drawSpecial(special, back.x, back.y, BUBBLE_DIAMETER * (1 - i * 0.05), a);
+        else this.drawSprite(color, back.x, back.y, BUBBLE_DIAMETER * (1 - i * 0.045), a);
+      }
     }
-    // 3) the bubble itself, with a tiny motion stretch along its direction
-    const p1 = pointAlong(game, 0) ?? pos;
-    const p2 = pointAlong(game, 14);
-    const dirX = p2 ? p1.x - p2.x : 0;
-    const dirY = p2 ? p1.y - p2.y : -1;
-    const stretch = 1.1;
+    // 3) the bubble itself, with a tiny motion stretch along its direction — the
+    //    stretch relaxes to a plain round bubble as it settles into the cell
+    const p2 = placeAt(travel - 14);
+    let dirX = pos.x - p2.x;
+    let dirY = pos.y - p2.y;
+    const dl = Math.hypot(dirX, dirY);
+    if (dl < 1e-6) {
+      dirX = 0;
+      dirY = -1;
+    } else {
+      dirX /= dl;
+      dirY /= dl;
+    }
+    this.flyingView.dx = dirX;
+    this.flyingView.dy = dirY;
     ctx.save();
     ctx.translate(pos.x, pos.y);
     ctx.rotate(Math.atan2(dirY, dirX) + Math.PI / 2);
@@ -1524,24 +1602,15 @@ export class Renderer {
   }
 }
 
-function pointAlong(game: BubbleShooter, back: number): Point | null {
-  const shot = game.flying;
-  if (!shot) return null;
-  const d = Math.max(0, shot.travel - back);
-  const pts = shot.trace.points;
-  let travelled = 0;
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1];
-    const b = pts[i];
-    const seg = Math.hypot(b.x - a.x, b.y - a.y);
-    if (travelled + seg >= d) {
-      const t01 = seg === 0 ? 0 : (d - travelled) / seg;
-      return { x: a.x + (b.x - a.x) * t01, y: a.y + (b.y - a.y) * t01 };
-    }
-    travelled += seg;
-  }
-  return null;
-}
+/**
+ * How far before touching the board (world px) the flying bubble may start gliding into
+ * the centre of its landing cell. 260 is about 4–5 frames at 60fps — long enough that even
+ * a dropped frame still sees the bubble nearly home — and is always capped by the length of
+ * the last straight segment so the glide never begins before the final wall bounce.
+ */
+const SETTLE_WINDOW = 260;
+/** Length of the eased part of the glide; the rest is a short rest at the cell centre. */
+const SETTLE_SPAN = 190;
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   const radius = Math.min(r, w / 2, h / 2);
